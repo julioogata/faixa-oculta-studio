@@ -26,7 +26,7 @@ from pathlib import Path
 from .config import Config
 from .erros import ErroProjeto, ErroStudio
 from .montagem.montar import capa, rodar_build
-from .montagem.render import FORMATOS, render_hyperframes
+from .montagem.render import FORMATOS, MODOS_RENDER, render_hyperframes
 from .narracao.audio import _ffmpeg, _rodar, duracao
 
 # Quadros comparados em 720x1280, o tamanho em que o kit desenha (o vídeo publicado sai nesse tamanho).
@@ -135,11 +135,40 @@ def _comparar(quadros: list[str], pasta_a: Path, pasta_b: Path, limite: float) -
     return [{"quadro": q, "ssim": (s := ssim(pasta_a / q, pasta_b / q)), "igual": s >= limite} for q in quadros]
 
 
+def _com_modo(render, modo: str):
+    if modo not in MODOS_RENDER:
+        raise ErroStudio(f"Modo de render desconhecido: {modo}.", "Use 4k ou como_publicado.")
+    if render is render_hyperframes:
+        return lambda pasta, saida, formato, baixar=False: render_hyperframes(pasta, saida, formato, baixar, modo=modo)
+    return render
+
+
+def _guardar_anterior(base: Path, modo: str) -> None:
+    """Se já existe uma referência feita em outro modo de render, guarda-a em anterior-<modo> em vez de apagar."""
+    arq = base / "referencia.json"
+    if not arq.exists():
+        return
+    antigo = json.loads(arq.read_text(encoding="utf-8")).get("modo_render", "4k")
+    if antigo == modo:
+        return
+    destino = base / f"anterior-{antigo}"
+    if destino.exists():
+        shutil.rmtree(destino)
+    destino.mkdir()
+    for item in list(base.iterdir()):
+        if item.name.startswith("anterior-") or item.name in ("trabalho", "conferencia"):
+            continue
+        shutil.move(str(item), destino / item.name)
+
+
 def criar_referencia(config: Config, numero: str = "50", render=render_hyperframes,
-                     permitir_baixar: bool = False) -> dict:
+                     permitir_baixar: bool = False, modo: str | None = None) -> dict:
     """Renderiza o vídeo de referência pelo Studio e guarda tudo o que a conferência precisa."""
+    modo = modo or config.geracao.modo_render
+    render = _com_modo(render, modo)
     base = pasta_referencia(config, numero)
     base.mkdir(parents=True, exist_ok=True)
+    _guardar_anterior(base, modo)
     composicao = montar_composicao(config, numero, base / "trabalho")
     cenas = cenas_do_index(composicao / "index.html")
     video = render(composicao, base / f"referencia-{numero}.mp4", FORMATOS["reels"], permitir_baixar)
@@ -149,6 +178,7 @@ def criar_referencia(config: Config, numero: str = "50", render=render_hyperfram
         "video": f"video-{numero}",
         "criada_em": datetime.now().isoformat(timespec="seconds"),
         "arquivo": video.name,
+        "modo_render": modo,
         "duracao_s": round(duracao(video), 2),
         "cenas": cenas,
         "quadros": quadros,
@@ -175,6 +205,7 @@ def conferir_referencia(config: Config, numero: str = "50", renderizar: bool = F
         raise ErroProjeto(f"Ainda não existe referência do video-{numero}.",
                           f"Rode antes: fos referencia criar --numero {numero}")
     ref = json.loads(arq.read_text(encoding="utf-8"))
+    render = _com_modo(render, ref.get("modo_render", "4k"))
     composicao = montar_composicao(config, numero, base / "conferencia")
     agora = impressoes(composicao)
     antes = ref["impressoes"]

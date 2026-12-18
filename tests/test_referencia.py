@@ -137,3 +137,42 @@ def test_cli_conferir_sem_referencia(cfg: Config, monkeypatch, capsys):
     monkeypatch.setattr("faixa_oculta_studio.cli.carregar", lambda: cfg)
     assert main(["referencia", "conferir"]) == 1
     assert "fos referencia criar" in capsys.readouterr().err
+
+
+def test_trocar_o_modo_guarda_a_referencia_anterior(cfg: Config):
+    R.criar_referencia(cfg, "50", render=_render_falso, modo="4k")
+    ref = R.criar_referencia(cfg, "50", render=_render_falso, modo="como_publicado")
+    base = R.pasta_referencia(cfg, "50")
+    assert ref["modo_render"] == "como_publicado"
+    antiga = json.loads((base / "anterior-4k" / "referencia.json").read_text())
+    assert antiga["modo_render"] == "4k" and (base / "anterior-4k" / "referencia-50.mp4").exists()
+    assert R.conferir_referencia(cfg, "50")["igual"]
+    with pytest.raises(ErroStudio, match="Modo de render desconhecido"):
+        R.criar_referencia(cfg, "50", render=_render_falso, modo="8k")
+
+
+@pytest.mark.parametrize("modo,tem_resolucao", [("4k", True), ("como_publicado", False)])
+def test_render_hyperframes_por_modo(tmp_path: Path, monkeypatch, modo, tem_resolucao):
+    from faixa_oculta_studio.montagem import render as M
+
+    chamadas = []
+    run_original = subprocess.run
+
+    def falso_run(cmd, **kw):
+        if "--output" not in cmd:  # o ffmpeg do próprio render roda de verdade
+            return run_original(cmd, **kw)
+        chamadas.append(cmd)
+        saida = Path(cmd[cmd.index("--output") + 1])
+        run_original(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=720x1280:d=1",
+                        "-pix_fmt", "yuv420p", str(saida)], check=True)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(M, "achar", lambda nome: "/usr/bin/npx")
+    monkeypatch.setattr(M.subprocess, "run", falso_run)
+    saida = M.render_hyperframes(tmp_path, tmp_path / "v.mp4", M.FORMATOS["reels"], modo=modo)
+    monkeypatch.undo()
+    assert ("--resolution" in chamadas[0]) == tem_resolucao
+    from faixa_oculta_studio.narracao.audio import _rodar
+    info = _rodar(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height",
+                   "-of", "csv=p=0", str(saida)], "medir")
+    assert info.strip() == "1080,1920" and not list(tmp_path.glob("v-*.mp4"))

@@ -100,6 +100,10 @@ def capa(video: Path, saida: Path) -> Path:
 def montar_video(config: Config, projeto: Projeto, musica: str | None = None, permitir_baixar: bool = False,
                  render=render_hyperframes) -> ResultadoVideo:
     projeto.pode_comecar("video")
+    if render is render_hyperframes:
+        modo = config.geracao.modo_render
+        render = lambda pasta, saida, formato, baixar=False: render_hyperframes(pasta, saida, formato, baixar,  # noqa: E731
+                                                                               modo=modo)
     roteiro = projeto.roteiro()
     pasta_video = projeto.pasta / "video"
     pasta_video.mkdir(exist_ok=True)

@@ -69,6 +69,9 @@ class Geracao:
     max_regeracoes_por_cena: int = 3
     provedor_desenho: str = "assinatura"  # assinatura (Claude do plano, pelo MCP) | api (chave da Anthropic)
     provedor_texto: str = "claude"
+    # Traço do render: "4k" (HyperFrames em 4K reduzido: contorno liso) ou "como_publicado" (720x1280 como os
+    # vídeos já postados, ampliado para o tamanho final: contorno áspero de sempre).
+    modo_render: str = "4k"
 
 
 @dataclass

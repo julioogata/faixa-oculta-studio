@@ -69,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("acao", choices=["criar", "conferir"])
     s.add_argument("--numero", default="50", help="vídeo do kit usado como referência (padrão: 50)")
     s.add_argument("--render", action="store_true", help="na conferência, renderiza de novo e compara cena a cena")
+    s.add_argument("--modo", choices=["4k", "como_publicado"], help="traço do render ao criar (padrão: o da configuração)")
 
     s = sub.add_parser("mcp", help="inicia o servidor MCP para agentes online")
     s.add_argument("--http", action="store_true", help="HTTP em 127.0.0.1 (para usar atrás de túnel com senha)")
@@ -129,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
             from . import referencia
 
             if args.acao == "criar":
-                r = referencia.criar_referencia(config, args.numero)
+                r = referencia.criar_referencia(config, args.numero, modo=args.modo)
                 _imprimir({k: v for k, v in r.items() if k not in ("impressoes", "cenas", "quadros")})
             else:
                 r = referencia.conferir_referencia(config, args.numero, renderizar=args.render)

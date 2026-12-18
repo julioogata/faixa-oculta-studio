@@ -33,27 +33,38 @@ FORMATOS = {
 }
 
 
+MODOS_RENDER = ("4k", "como_publicado")
+
+
 def render_hyperframes(pasta: Path, saida: Path, formato: Formato, permitir_baixar: bool = False,
-                       timeout_s: int = 3600) -> Path:
-    """Roda `hyperframes render` na pasta da composição e devolve o MP4 no tamanho final."""
+                       timeout_s: int = 3600, modo: str = "4k") -> Path:
+    """Roda `hyperframes render` na pasta da composição e devolve o MP4 no tamanho final.
+
+    modo "4k": renderiza no preset 4K da mesma proporção e reduz (contorno liso).
+    modo "como_publicado": renderiza no tamanho da composição (720x1280, como os vídeos já postados) e amplia
+    (contorno áspero, o grão do papel fica igual ao dos vídeos publicados).
+    """
+    if modo not in MODOS_RENDER:
+        raise ErroStudio(f"Modo de render desconhecido: {modo}.", "Use 4k ou como_publicado.")
     npx = achar("npx")
     if not npx:
         raise ErroStudio("Não achei o npx (Node.js) neste computador.", "Rode 'fos diagnostico'.")
     saida.parent.mkdir(parents=True, exist_ok=True)
-    bruto = saida.with_name(saida.stem + "-4k" + saida.suffix) if formato.preset_4k else saida
+    usar_4k = bool(formato.preset_4k) and modo == "4k"
+    bruto = saida.with_name(saida.stem + ("-4k" if usar_4k else "-bruto") + saida.suffix)
     cmd = [npx, "--yes" if permitir_baixar else "--no-install", f"hyperframes@{VERSAO_HYPERFRAMES}", "render",
            "--output", str(bruto)]
-    if formato.preset_4k:
+    if usar_4k:
         cmd += ["--resolution", formato.preset_4k]
     r = subprocess.run(cmd, cwd=pasta, capture_output=True, text=True, env=ambiente(), timeout=timeout_s)
     if r.returncode != 0 or not bruto.exists():
         ultima = ((r.stderr or r.stdout).strip().splitlines() or ["sem detalhes"])[-1]
         raise ErroStudio(f"O render falhou: {ultima}", "Veja o log do projeto; o resto do projeto não foi mexido.")
-    if bruto != saida:
+    if bruto != saida:  # reduz do 4K ou amplia do tamanho da composição, sempre para o tamanho final
         _rodar([_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(bruto),
                 "-vf", f"scale={formato.largura}:{formato.altura}:flags=lanczos", "-c:v", "libx264", "-crf", "16",
                 "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", str(saida)],
-               "reduzir o render 4K para o tamanho final")
+               "levar o render para o tamanho final")
         bruto.unlink(missing_ok=True)
     return saida
 
