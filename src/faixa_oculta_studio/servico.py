@@ -368,7 +368,10 @@ def entregar_desenho(config: Config, projeto_id: str, etapa: str, resposta: str 
     from .desenho.rasterizar import ErroRasterizar, para_png
     from .ia import ClienteGravado
 
+    from .desenho.cenas import normalizar_formato
+
     p = Projeto.abrir(config, projeto_id)
+    formato = normalizar_formato(p, formato)
     pasta = pasta_do_formato(p, formato) if etapa == "cenas" else p.pasta / etapa
     pasta.mkdir(parents=True, exist_ok=True)
     limite = max(1, config.geracao.max_regeracoes_por_cena)
@@ -464,10 +467,15 @@ def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_v
     from .desenho.kit import Kit
     from .ia import ClienteGravado
 
+    from .desenho.cenas import normalizar_formato
+
     p = Projeto.abrir(config, projeto_id)
     p.pode_comecar("cenas")
+    formato = normalizar_formato(p, formato)
     ctx = preparar_cenas(config, p, Kit(config.pastas.kit), formato)
-    reuso, refazer = cenas_reaproveitaveis(ctx.pasta, ctx.cortes)
+    from .cache import assinatura_roteiro
+
+    reuso, refazer = cenas_reaproveitaveis(ctx.pasta, ctx.cortes, assinatura_roteiro(p))
     limite = None
     if reuso is not None and not refazer:  # tudo já aprovado: confere de novo sem pedir desenho
         cliente = ClienteGravado([])

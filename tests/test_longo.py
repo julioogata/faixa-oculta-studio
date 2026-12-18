@@ -75,3 +75,9 @@ def test_sem_loop_termina_na_tela_de_proximo_video():
 
 def test_corte_tipo_doc():
     assert Corte(0, 0, 1, "", "proximo").tipo == "proximo"
+
+
+def test_titulo_do_capitulo_para_na_virgula(texto_belchior):
+    r = _longo(texto_belchior)
+    r.parte_a.cenas[4].rotulo = "capítulo 2 — a fuga, gancho"
+    assert capitulos(r)[1].titulo == "A fuga" and "gancho" in capitulos(r)[1].papeis

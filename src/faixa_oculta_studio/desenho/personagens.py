@@ -333,6 +333,7 @@ def gerar_personagens(config: Config, projeto: Projeto, cliente: ClienteBase, ki
         projeto.marcar("personagens", "pronta", f"{msg} Olhe a ficha.png e aprove.", arquivos)
         if projeto.estado.aprovar_tudo and aprovado:
             projeto.aprovar("personagens", por="aprovar tudo")
+            cache.guardar_personagens(config, projeto)
     projeto.salvar()
     return resultado
 

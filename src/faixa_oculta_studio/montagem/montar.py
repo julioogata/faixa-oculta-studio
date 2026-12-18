@@ -150,19 +150,30 @@ def montar_video(config: Config, projeto: Projeto, musica: str | None = None, pe
             r.avisos.append(f"Não achei onde subir a música ('{roteiro.parte_a.subida_musica}'); ficou no volume {volume}.")
         mix = dict(volume=volume, subidas=subidas)
         final = mixar(so_narracao, trilha, pasta_video / f"{nome}.mp4", **mix)
+    from ..desenho.cenas import base_aprovada, pasta_do_formato
+
     for f in formatos:  # módulo 6: cada formato com as próprias cenas recompostas
-        if f == "reels":
+        if f == "reels" or f == formato_principal(roteiro):
+            continue
+        base = pasta_do_formato(projeto, f) / "base.json"
+        info = json.loads(base.read_text(encoding="utf-8")) if base.exists() else {}
+        if info and not info.get("ok"):
+            r.avisos.append(f"{FORMATOS[f].nome}: as cenas recompostas ainda têm problemas; refaça com "
+                            f"fos cenas {projeto.id} --formato {f}. Não montei esse formato.")
+            continue
+        if info and info.get("base") != base_aprovada(projeto):
+            r.avisos.append(f"{FORMATOS[f].nome}: as cenas principais ou a narração mudaram depois da recomposição; "
+                            f"refaça com fos cenas {projeto.id} --formato {f}. Não montei esse formato.")
             continue
         try:
             comp = preparar_composicao(config, projeto, f)
-        except ErroProjeto as e:
-            r.avisos.append(f"{FORMATOS[f].nome}: {e.mensagem} {e.o_que_fazer}")
-            continue
-        projeto.log.info("video", f"Renderizando {FORMATOS[f].nome}.")
-        so = render(comp, pasta_video / f"{nome}-{f}-so-narracao.mp4", FORMATOS[f], permitir_baixar)
-        fin = mixar(so, trilha, pasta_video / f"{nome}-{f}.mp4", **mix) if mix else so
-        capa(fin, pasta_video / f"capa-{f}.png")
-        r.outros_formatos[f] = str(fin)
+            projeto.log.info("video", f"Renderizando {FORMATOS[f].nome}.")
+            so = render(comp, pasta_video / f"{nome}-{f}-so-narracao.mp4", FORMATOS[f], permitir_baixar)
+            fin = mixar(so, trilha, pasta_video / f"{nome}-{f}.mp4", **mix) if mix else so
+            capa(fin, pasta_video / f"capa-{f}.png")
+            r.outros_formatos[f] = str(fin)
+        except ErroStudio as e:  # um formato extra com erro não derruba o vídeo principal
+            r.avisos.append(f"{FORMATOS[f].nome}: {e.mensagem} {e.o_que_fazer}".strip())
     r.final = str(final)
     r.capa = str(capa(final, pasta_video / "capa.png"))
     if eh_longo(roteiro):  # YouTube longo sobe o arquivo completo; a versão < 10 MB é só para o navegador

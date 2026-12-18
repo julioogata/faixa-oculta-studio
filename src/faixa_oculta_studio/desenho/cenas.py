@@ -384,11 +384,30 @@ def formato_do_cabecalho(cabecalho: str) -> str:
     return m.group(1) if m else "reels"
 
 
+def normalizar_formato(projeto: Projeto, formato: str = "reels") -> str:
+    """O formato principal do perfil (16:9 no YouTube longo) é sempre "reels" por dentro: mora em cenas/."""
+    from ..perfil_longo import formato_principal
+
+    return "reels" if formato == formato_principal(projeto.roteiro()) else formato
+
+
 def pasta_do_formato(projeto: Projeto, formato: str = "reels") -> Path:
+    formato = normalizar_formato(projeto, formato)
     return projeto.pasta / "cenas" if formato == "reels" else projeto.pasta / "cenas" / "formatos" / formato
 
 
+def base_aprovada(projeto: Projeto) -> str:
+    """Impressão das cenas principais aprovadas e dos tempos da narração: muda se algo for refeito."""
+    import hashlib
+
+    h = hashlib.sha256()
+    for arq in (projeto.pasta / "cenas" / "aprovado.json", projeto.pasta / "audio" / "sincronia.json"):
+        h.update(arq.read_bytes() if arq.exists() else b"-")
+    return h.hexdigest()[:16]
+
+
 def preparar_cenas(config: Config, projeto: Projeto, kit: Kit, formato: str = "reels") -> ContextoCenas:
+    formato = normalizar_formato(projeto, formato) if formato in LAYOUTS else formato
     if formato not in LAYOUTS:
         raise ErroProjeto(f"Formato desconhecido: {formato}.", f"Os formatos são: {', '.join(LAYOUTS)}.")
     if formato == "reels":
@@ -425,7 +444,9 @@ def pedido_cenas(config: Config, projeto: Projeto, kit: Kit | None = None, forma
     from ..cache import cenas_reaproveitaveis
 
     c = preparar_cenas(config, projeto, kit, formato)
-    reuso, refazer = cenas_reaproveitaveis(c.pasta, c.cortes)
+    from ..cache import assinatura_roteiro
+
+    reuso, refazer = cenas_reaproveitaveis(c.pasta, c.cortes, assinatura_roteiro(projeto) if formato == "reels" else None)
     if reuso is not None and refazer:  # só as cenas cuja fala mudou
         return _pedido_cenas(kit, projeto, c.numero, c.cortes, c.cabecalho, c.personagens, c.codigo_personagens,
                              refazer=refazer, estado=reuso)
@@ -486,7 +507,9 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
 
     arq_estado = pasta / "estado.json"
     estado = json.loads(arq_estado.read_text(encoding="utf-8")) if arq_estado.exists() else None
-    reuso, refazer_inicial = cenas_reaproveitaveis(pasta, cortes)
+    from ..cache import assinatura_roteiro
+
+    reuso, refazer_inicial = cenas_reaproveitaveis(pasta, cortes, assinatura_roteiro(projeto))
     if reuso is not None:
         estado = reuso
         projeto.log.info("cenas", f"Reaproveitando {len(cortes) - len(refazer_inicial)} cena(s) já aprovada(s)"
@@ -596,7 +619,8 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
     rel = pasta.relative_to(projeto.pasta).as_posix()
     arquivos = [f"{rel}/{n}" for n in ("folha.png", "folha.html", "build.py", "cenas.json", "expressoes.json")
                 if (pasta / n).exists()]
-    if formato != "reels":  # o 9:16 já foi aprovado; o formato extra vai junto na montagem e você aprova o vídeo
+    if formato != "reels" and normalizar_formato(projeto, formato) != "reels":  # formato extra
+        (pasta / "base.json").write_text(json.dumps({"base": base_aprovada(projeto), "ok": not problemas}), encoding="utf-8")
         situacao = "com problemas" if problemas else "pronto"
         projeto.log.info("cenas", f"Formato {ctx.lay.descricao}: {situacao} ({len(cortes)} cortes). Folha em {rel}/folha.png.")
         projeto.salvar()
@@ -610,5 +634,8 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
         projeto.marcar("cenas", "pronta", f"{msg} {len(cortes)} cortes. Olhe a folha.png e aprove.", arquivos)
         if projeto.estado.aprovar_tudo and aprovado:
             projeto.aprovar("cenas", por="aprovar tudo")
+            from ..cache import guardar_cenas
+
+            guardar_cenas(projeto)
     projeto.salvar()
     return r

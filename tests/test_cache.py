@@ -69,3 +69,19 @@ def test_so_a_cena_com_fala_nova_vai_para_a_ia(com_narracao):  # noqa: F811
     cli = ClienteGravado([_resp_cenas(_codigo(), so=[2])])
     res = gerar_cenas(cfg, Projeto.abrir(cfg, p.id), cli, kit=kit, conferir_visual=False)
     assert res.problemas == [] and len(cli.pedidos) == 1 and "REFAZER SÓ AS CENAS 2" in cli.pedidos[0].mensagem
+
+
+def test_titulo_novo_refaz_capa_e_loop_e_personagem_novo_refaz_tudo(tmp_path):
+    import json as _json
+    from types import SimpleNamespace as NS
+
+    from faixa_oculta_studio.cache import cenas_reaproveitaveis
+
+    cortes = [NS(indice=0, texto="", tipo="capa"), NS(indice=1, texto="oi", tipo="narracao"), NS(indice=2, texto="", tipo="loop")]
+    ass = {"titulo": "A", "laranja": ["A"], "objeto": "vidro", "personagens": ["sandy"]}
+    (tmp_path / "aprovado.json").write_text(_json.dumps({"cortes": [{"texto": c.texto, "tipo": c.tipo} for c in cortes],
+                                                         "estado": {"blocos": {"0": "x"}}, "roteiro": ass}))
+    assert cenas_reaproveitaveis(tmp_path, cortes, ass)[1] == {}
+    _, refazer = cenas_reaproveitaveis(tmp_path, cortes, {**ass, "titulo": "B"})
+    assert sorted(refazer) == [0, 2]
+    assert cenas_reaproveitaveis(tmp_path, cortes, {**ass, "personagens": ["sandy", "feio"]}) == (None, {})

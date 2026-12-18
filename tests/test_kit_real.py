@@ -162,3 +162,56 @@ def test_youtube_longo_no_kit_real(saida: Path):
     pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa["css"], colunas=3, escala=0.4, lay=lay)
     (saida / "modulo7-youtube-longo.html").write_text(pagina, encoding="utf-8")
     assert para_png(saida / "modulo7-youtube-longo.html", saida / "modulo7-youtube-longo.png", larg, alt).stat().st_size > 50_000
+
+
+@pytest.mark.skipif(not os.environ.get("FOS_RENDER"), reason="render de verdade só com FOS_RENDER=1 (leva minutos)")
+@pytest.mark.parametrize("formato", ["youtube", "quadrado", "feed45"])
+def test_render_de_verdade_por_formato(saida: Path, tmp_path: Path, formato: str):
+    """Módulo 6: renderiza 6 s de cenas recompostas no HyperFrames e confere o tamanho final do vídeo."""
+    import json
+    import shutil
+    import subprocess
+    import time
+
+    from faixa_oculta_studio.desenho.cenas import ler_resposta, montar_codigo
+    from faixa_oculta_studio.desenho.formatos import LAYOUTS, ajustar_legendas
+    from faixa_oculta_studio.desenho.kit import pecas_studio
+    from faixa_oculta_studio.desenho.moldes import rascunho_por_moldes
+    from faixa_oculta_studio.montagem.montar import rodar_build
+    from faixa_oculta_studio.montagem.render import FORMATOS, render_hyperframes
+    from faixa_oculta_studio.narracao.audio import _ffmpeg
+
+    kit = Path(KIT).expanduser()
+    cortes = [Corte(0, 0.0, 2.0, "", "capa"), Corte(1, 2.0, 4.0, "Em 1997 a Sandy acordou", "narracao"),
+              Corte(2, 4.0, 6.0, "", "loop")]
+    pers = [{"funcao": "sandy", "nome": "Sandy"}, {"funcao": "junior", "nome": "Junior"}]
+    estado = ler_resposta(rascunho_por_moldes(cortes, pers, "A Sandy cantou pra secretária", ["SECRETÁRIA"]), None, 3)
+    cab = cabecalho_build("Teste de render", 999, cortes, 4.0, formato)
+    codigo, _ = montar_codigo(estado, cab.count("\n"))
+    raiz = tmp_path / "v"
+    comp = raiz / "composicao"
+    (comp / "assets").mkdir(parents=True)
+    (comp / "compositions").mkdir()
+    os.symlink(kit, raiz / "kit", target_is_directory=True)
+    (comp / "build.py").write_text(cab + codigo + "\nfinish()\n", encoding="utf-8")
+    for nome, cod in pecas_studio().items():
+        (comp / nome).write_text(cod, encoding="utf-8")
+    subprocess.run([_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    "anullsrc=r=48000:cl=stereo", "-t", "4", str(comp / "assets" / "narracao.wav")], check=True)
+    (comp / "assets" / "palavras.json").write_text(json.dumps(
+        [{"text": t, "start": s, "end": s + .4} for t, s in (("Em", 2.1), ("1997", 2.5), ("Sandy", 3.0))]))
+    for nome in ("hyperframes.json", "package.json"):
+        if (kit / nome).exists():
+            shutil.copyfile(kit / nome, comp / nome)
+    (comp / "meta.json").write_text(json.dumps({"id": f"teste-{formato}", "name": f"teste-{formato}"}))
+    rodar_build(comp)
+    ajustar_legendas(comp, LAYOUTS[formato])
+    t0 = time.time()
+    video = render_hyperframes(comp, saida / f"modulo6-render-{formato}.mp4", FORMATOS[formato])
+    gasto = time.time() - t0
+    from faixa_oculta_studio.diagnostico import achar
+
+    sonda = subprocess.run([achar("ffprobe") or "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=width,height", "-of", "csv=p=0", str(video)], capture_output=True, text=True).stdout.strip()
+    (saida / f"modulo6-render-{formato}.txt").write_text(f"{sonda} em {gasto:.0f}s\n", encoding="utf-8")
+    assert sonda == f"{FORMATOS[formato].largura},{FORMATOS[formato].altura}"

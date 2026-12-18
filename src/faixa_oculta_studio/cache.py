@@ -81,6 +81,18 @@ def guardar_personagens(config: Config, projeto: Any) -> list[str]:
     return guardados
 
 
+def assinatura_roteiro(projeto: Any) -> dict[str, Any]:
+    """O que, fora da fala, muda o desenho das cenas: título da capa, palavras laranja, personagens, objeto central."""
+    try:
+        a = projeto.roteiro().parte_a
+    except Exception:  # noqa: BLE001 - projeto sem roteiro legível: sem assinatura
+        return {}
+    pers = json.loads((projeto.pasta / "personagens" / "personagens.json").read_text(encoding="utf-8")) \
+        if (projeto.pasta / "personagens" / "personagens.json").exists() else {}
+    return {"titulo": a.titulo_tela, "laranja": list(a.palavras_laranja), "objeto": a.objeto_central,
+            "personagens": sorted(p.get("funcao", "") for p in pers.get("personagens", []))}
+
+
 def guardar_cenas(projeto: Any) -> bool:
     """Chamado quando o Julio aprova as cenas: guarda cortes + código de cada cena para reaproveitar."""
     pasta = projeto.pasta / "cenas"
@@ -91,12 +103,17 @@ def guardar_cenas(projeto: Any) -> bool:
     (pasta / "aprovado.json").write_text(json.dumps(
         {"cortes": [{"texto": c["texto"], "tipo": c["tipo"]} for c in cortes],
          "estado": json.loads(est.read_text(encoding="utf-8")),
+         "roteiro": assinatura_roteiro(projeto),
          "aprovado_em": datetime.now().isoformat(timespec="seconds")}, ensure_ascii=False, indent=1), encoding="utf-8")
     return True
 
 
-def cenas_reaproveitaveis(pasta_cenas: Path, cortes: list[Any]) -> tuple[dict[str, Any] | None, dict[int, list[str]]]:
-    """(estado aprovado, cenas a refazer) quando há cenas aprovadas para estes cortes; (None, {}) se não há."""
+def cenas_reaproveitaveis(pasta_cenas: Path, cortes: list[Any],
+                          assinatura: dict[str, Any] | None = None) -> tuple[dict[str, Any] | None, dict[int, list[str]]]:
+    """(estado aprovado, cenas a refazer) quando há cenas aprovadas para estes cortes; (None, {}) se não há.
+
+    Personagens ou objeto central diferentes do aprovado: nada é reaproveitado. Título ou palavras laranja
+    diferentes: refaz a capa e o loop."""
     arq = pasta_cenas / "aprovado.json"
     if not arq.exists():
         return None, {}
@@ -105,6 +122,15 @@ def cenas_reaproveitaveis(pasta_cenas: Path, cortes: list[Any]) -> tuple[dict[st
         return None, {}
     refazer = {c.indice: [f"a fala desta cena mudou para «{c.texto}»; desenhe de novo para a fala nova"]
                for c, v in zip(cortes, a["cortes"]) if (c.texto, c.tipo) != (v["texto"], v["tipo"])}
+    antes = a.get("roteiro") or {}
+    if assinatura and antes:
+        if (antes.get("personagens"), antes.get("objeto")) != (assinatura.get("personagens"), assinatura.get("objeto")):
+            return None, {}
+        if (antes.get("titulo"), antes.get("laranja")) != (assinatura.get("titulo"), assinatura.get("laranja")):
+            for c in cortes:
+                if c.tipo in ("capa", "loop"):
+                    refazer.setdefault(c.indice, []).append(
+                        f"o título da capa mudou para «{assinatura.get('titulo')}» (laranja: {assinatura.get('laranja')})")
     estado = dict(a["estado"])
     estado["refeitas"] = {}
     return estado, refazer

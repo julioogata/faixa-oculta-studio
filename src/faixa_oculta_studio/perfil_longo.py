@@ -17,7 +17,7 @@ from typing import Any
 from .roteiro.modelo import Roteiro
 
 PERFIS = ("reels", "youtube_longo")
-_RE_CAP = re.compile(r"cap[íi]tulo\s*(\d+)\s*(?:[—–:\-]\s*(.*))?", re.I)
+_RE_CAP = re.compile(r"cap[íi]tulo\s*(\d+)\s*(?:[—–:\-]\s*([^,;]*))?", re.I)
 
 
 def eh_longo(roteiro: Roteiro) -> bool:
