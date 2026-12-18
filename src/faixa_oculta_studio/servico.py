@@ -19,36 +19,141 @@ if TYPE_CHECKING:
     from .narracao.transcrever import Transcritor
 
 
-def enviar_roteiro(config: Config, texto: str, perfil: str | None = None) -> dict[str, Any]:
-    """Cria um projeto a partir do roteiro e mostra a conversão para aprovação.
+def _perfil_normalizado(perfil: str | None) -> str | None:
+    if not perfil:
+        return None
+    perfil = {"longo": "youtube_longo", "youtube": "youtube_longo"}.get(perfil, perfil)
+    if perfil not in ("reels", "youtube_longo"):
+        raise ErroRoteiro(f"Perfil desconhecido: {perfil}.", "Use reels ou youtube_longo.")
+    return perfil
 
-    perfil: "reels" (padrão) ou "youtube_longo"; sem ele, vale o que o roteiro disser ('Perfil: YouTube longo').
-    """
-    if not texto.strip():
-        raise ErroRoteiro("O roteiro está vazio.", "Mande o texto do roteiro.")
-    if not eh_formato_ab(texto):
-        raise ErroRoteiro(
-            "Este roteiro não está no formato A/B.",
-            "A conversão de texto livre chega com o módulo de IA; por enquanto mande no formato A/B.",
-        )
-    roteiro = ler_roteiro_ab(texto)
-    if perfil:
-        perfil = {"longo": "youtube_longo", "youtube": "youtube_longo"}.get(perfil, perfil)
-        if perfil not in ("reels", "youtube_longo"):
-            raise ErroRoteiro(f"Perfil desconhecido: {perfil}.", "Use reels ou youtube_longo.")
-        roteiro.perfil = perfil
-    p = Projeto.criar(config, texto, roteiro)
+
+def _criar_projeto(config: Config, texto_original: str, roteiro: Any, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    p = Projeto.criar(config, texto_original, roteiro)
     if roteiro.perfil == "youtube_longo":
         p.estado.formatos = ["youtube"]
         p.salvar()
+    arquivos = {"roteiro": str(p.pasta / "roteiro.md"), "pasta": str(p.pasta)}
+    if extra and extra.get("conversao_md"):
+        (p.pasta / "conversao.md").write_text(extra["conversao_md"], encoding="utf-8")
+        arquivos["conversao"] = str(p.pasta / "conversao.md")
     return {
         "projeto": p.id,
         "situacao": "aguardando_aprovacao",
-        "proximo_passo": f"Conferir roteiro.md e aprovar a etapa 'roteiro' do projeto {p.id}.",
+        "proximo_passo": f"Conferir roteiro.md{' e conversao.md' if 'conversao' in arquivos else ''} e aprovar a etapa "
+                         f"'roteiro' do projeto {p.id}.",
         "perfil": roteiro.perfil,
         "pendencias": roteiro.pendencias,
-        "arquivos": {"roteiro": str(p.pasta / "roteiro.md"), "pasta": str(p.pasta)},
+        "arquivos": arquivos,
     }
+
+
+def enviar_roteiro(config: Config, texto: str, perfil: str | None = None, cliente: Any = None) -> dict[str, Any]:
+    """Cria um projeto a partir do roteiro e mostra a conversão para aprovação.
+
+    perfil: "reels" (padrão) ou "youtube_longo"; sem ele, vale o que o roteiro disser ('Perfil: YouTube longo').
+    Texto livre (sem Parte A e Parte B): vira roteiro A/B pela IA (módulo 8), sem inventar fatos, e espera o seu OK.
+    """
+    if not texto.strip():
+        raise ErroRoteiro("O roteiro está vazio.", "Mande o texto do roteiro.")
+    perfil = _perfil_normalizado(perfil)
+    if not eh_formato_ab(texto):
+        from .roteiro.converter import guardar_texto_livre, pedido_conversao
+        from .roteiro.parser import perfil_do_texto
+
+        perfil = perfil or perfil_do_texto(texto)
+        pedido = pedido_conversao(texto, perfil)
+        if cliente is not None or config.geracao.provedor_desenho == "api":
+            from .ia import criar_cliente
+
+            cliente = cliente or criar_cliente(config, Path(config.pastas.projetos) / "_cache" / "ia")
+            return _criar_de_conversao(config, texto, cliente.pedir(pedido).json(), perfil)
+        ident = guardar_texto_livre(config, texto, perfil)
+        instrucoes = _pedido_em_texto(pedido)
+        arq = Path(config.pastas.projetos) / "_conversoes" / f"{ident}.md"
+        arq.write_text(instrucoes, encoding="utf-8")
+        return {
+            "situacao": "aguardando_conversao",
+            "conversao": ident,
+            "perfil": perfil,
+            "instrucoes": instrucoes,
+            "formato_da_resposta": pedido.esquema,
+            "como_entregar": f"Converta seguindo as instruções e chame entregar_conversao(\"{ident}\", resposta). "
+                             "O projeto nasce com a conversão esperando o OK do Julio.",
+            "arquivos": {"pedido.md": str(arq)},
+        }
+    roteiro = ler_roteiro_ab(texto)
+    if perfil:
+        roteiro.perfil = perfil
+    return _criar_projeto(config, texto, roteiro)
+
+
+def _criar_de_conversao(config: Config, texto_original: str, dados: dict[str, Any], perfil: str) -> dict[str, Any]:
+    from .roteiro.converter import conversao_em_markdown
+
+    try:
+        roteiro = ler_roteiro_ab(dados["roteiro_ab"])
+    except ErroRoteiro as e:
+        return {"situacao": "corrigir", "problemas": [e.mensagem],
+                "o_que_fazer": "O roteiro convertido não está no formato A/B. Corrija e entregue de novo."}
+    roteiro.origem = "texto_livre"
+    roteiro.perfil = perfil if perfil == "youtube_longo" else roteiro.perfil
+    roteiro.pendencias += [f"A confirmar: {x}" for x in dados.get("a_confirmar", [])]
+    return _criar_projeto(config, texto_original, roteiro, {"conversao_md": conversao_em_markdown(dados)})
+
+
+def entregar_conversao(config: Config, conversao: str, resposta: str | dict) -> dict[str, Any]:
+    """Recebe a conversão de texto livre feita pelo Claude da assinatura e cria o projeto (esperando o OK do Julio)."""
+    from .roteiro.converter import ler_texto_livre
+
+    texto, perfil = ler_texto_livre(config, conversao)
+    dados = json.loads(_resposta_valida(resposta, ("roteiro_ab", "o_que_assumi", "a_confirmar")))
+    return _criar_de_conversao(config, texto, dados, perfil)
+
+
+def revisar_roteiro(config: Config, projeto_id: str, cliente: Any = None) -> dict[str, Any]:
+    """Revisão independente do roteiro (módulo 8): aponta problemas, não muda nada e não aprova nada."""
+    from .roteiro.converter import pedido_revisao
+
+    p = Projeto.abrir(config, projeto_id)
+    r = p.roteiro()
+    pedido = pedido_revisao((p.pasta / "roteiro.md").read_text(encoding="utf-8"), r.perfil)
+    if cliente is not None or config.geracao.provedor_desenho == "api":
+        from .ia import criar_cliente
+
+        cliente = cliente or criar_cliente(config, p.pasta / "cache" / "ia")
+        return _gravar_revisao(p, cliente.pedir(pedido).json())
+    pasta = p.pasta / "revisao"
+    pasta.mkdir(exist_ok=True)
+    instrucoes = _pedido_em_texto(pedido)
+    (pasta / "pedido.md").write_text(instrucoes, encoding="utf-8")
+    return {
+        "projeto": p.id,
+        "situacao": "aguardando_revisao",
+        "instrucoes": instrucoes,
+        "formato_da_resposta": pedido.esquema,
+        "como_entregar": "Para ser independente, faça a revisão numa conversa nova do Claude, sem o contexto em que o "
+                         f"roteiro foi escrito, e entregue com entregar_revisao(\"{p.id}\", resposta).",
+        "arquivos": {"pedido.md": str(pasta / "pedido.md")},
+    }
+
+
+def entregar_revisao(config: Config, projeto_id: str, resposta: str | dict) -> dict[str, Any]:
+    p = Projeto.abrir(config, projeto_id)
+    return _gravar_revisao(p, json.loads(_resposta_valida(resposta, ("veredito", "nota", "resumo", "pontos"))))
+
+
+def _gravar_revisao(p: Projeto, dados: dict[str, Any]) -> dict[str, Any]:
+    from .roteiro.converter import revisao_em_markdown
+
+    pasta = p.pasta / "revisao"
+    pasta.mkdir(exist_ok=True)
+    (pasta / "revisao.json").write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
+    (pasta / "revisao.md").write_text(revisao_em_markdown(p.estado.titulo, dados), encoding="utf-8")
+    p.log.info("revisao", f"Revisão independente: {dados['veredito']}, nota {dados['nota']:g}, {len(dados['pontos'])} ponto(s).")
+    return {"projeto": p.id, "situacao": "revisado", "veredito": dados["veredito"], "nota": dados["nota"],
+            "pontos": len(dados["pontos"]), "o_que_fazer": "Mostre a revisão ao Julio; ele decide o que muda no roteiro.",
+            "arquivos": {"revisao.md": str(pasta / "revisao.md")}}
 
 
 def validar_padrao(config: Config, projeto_id: str) -> dict[str, Any]:

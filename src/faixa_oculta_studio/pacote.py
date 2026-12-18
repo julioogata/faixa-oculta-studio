@@ -41,7 +41,7 @@ def gerar_pacote(p: Projeto, info_video: dict[str, Any] | None = None) -> dict[s
     for k, v in (info_video or {}).items():
         linhas.append(f"- {k}: {v}")
     linhas += ["", "## Checklist", ""]
-    for nome in ("validacao.md", "audio/conferencia-tempos.md"):
+    for nome in ("validacao.md", "audio/conferencia-tempos.md", "revisao/revisao.md"):
         arq = p.pasta / nome
         if arq.exists():
             linhas.append(arq.read_text(encoding="utf-8").split("\n", 1)[1].strip())

@@ -19,8 +19,10 @@ from .erros import ErroStudio
 
 INSTRUCOES = (
     "Faixa Oculta Studio: gera vídeos da página Faixa Oculta a partir de um roteiro no formato A/B. "
-    "Fluxo: enviar_roteiro -> aprovar_etapa(roteiro) -> validar_padrao -> aprovar_etapa(validacao) -> "
-    "enviar_narracao -> gerar_personagens -> aprovar -> gerar_cenas -> aprovar -> montar_video -> aprovar. "
+    "Fluxo: enviar_roteiro (texto livre: entregar_conversao) -> [revisar_roteiro, opcional] -> aprovar_etapa(roteiro) -> "
+    "validar_padrao -> aprovar_etapa(validacao) -> enviar_narracao -> gerar_personagens -> aprovar -> gerar_cenas "
+    "(moldes=True: rascunho local sem IA) -> aprovar -> [gerar_cenas formato=youtube/quadrado/feed45] -> montar_video "
+    "-> aprovar. Perfil YouTube longo: enviar_roteiro(perfil='youtube_longo'). "
     "Desenho pela assinatura (padrão): gerar_personagens e gerar_cenas devolvem 'instrucoes' e 'formato_da_resposta'; "
     "VOCÊ desenha seguindo as instruções e entrega com entregar_personagens / entregar_cenas. O Studio confere o "
     "código, desenha e devolve a imagem; olhe a imagem com atenção, corrija o que estiver errado e entregue de novo "
@@ -88,10 +90,31 @@ def criar_servidor() -> Any:
     @mcp.tool()
     @_seguro
     def enviar_roteiro(texto: str, perfil: str = "") -> dict:
-        """Cria um projeto a partir de um roteiro no formato A/B (Parte A e Parte B).
+        """Cria um projeto a partir de um roteiro no formato A/B (Parte A e Parte B). Texto livre também serve: aí
+        volta 'instrucoes' para você converter para A/B (sem inventar fatos) e entregar com entregar_conversao.
         perfil: "" (o que o roteiro disser; padrão Reels) ou "youtube_longo" (3–5 min, 16:9, capítulos, sem loop).
         Devolve o id do projeto e o arquivo roteiro.md para o Julio conferir a conversão."""
         return servico.enviar_roteiro(carregar(), texto, perfil or None)
+
+    @mcp.tool()
+    @_seguro
+    def entregar_conversao(conversao: str, resposta: str) -> dict:
+        """Entrega a conversão do texto livre para A/B (JSON no formato pedido por enviar_roteiro). Cria o projeto com
+        a conversão esperando o OK do Julio; o que foi assumido e o que falta confirmar ficam em conversao.md."""
+        return servico.entregar_conversao(carregar(), conversao, resposta)
+
+    @mcp.tool()
+    @_seguro
+    def revisar_roteiro(projeto: str) -> dict:
+        """Revisão independente do roteiro: aponta problemas de fato, de padrão, de gancho e de clareza, curto. Não muda
+        o roteiro e não aprova nada. Pela assinatura, faça a revisão numa conversa nova e entregue com entregar_revisao."""
+        return servico.revisar_roteiro(carregar(), projeto)
+
+    @mcp.tool()
+    @_seguro
+    def entregar_revisao(projeto: str, resposta: str) -> dict:
+        """Entrega a revisão independente (JSON no formato pedido por revisar_roteiro); grava revisao/revisao.md."""
+        return servico.entregar_revisao(carregar(), projeto, resposta)
 
     @mcp.tool()
     @_seguro

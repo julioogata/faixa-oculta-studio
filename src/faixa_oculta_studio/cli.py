@@ -36,6 +36,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("arquivo", help="arquivo .txt ou .md com o roteiro A/B")
     s.add_argument("--perfil", choices=["reels", "longo"], help="reels (45–55s, padrão) ou longo (YouTube 3–5 min)")
 
+    s = sub.add_parser("conversao", help="entrega a conversão de texto livre feita pelo Claude e cria o projeto")
+    s.add_argument("conversao", help="id da conversão (conv-...)")
+    s.add_argument("arquivo", help="arquivo .json com a resposta no formato do pedido")
+    s = sub.add_parser("revisar", help="revisão independente do roteiro (aponta problemas, não muda nada)")
+    s.add_argument("projeto")
+    s.add_argument("--resposta", help="arquivo .json com a revisão feita pelo Claude (modo assinatura)")
+
     s = sub.add_parser("validar", help="confere o roteiro pelo checklist anti-flop")
     s.add_argument("projeto")
 
@@ -98,7 +105,28 @@ def main(argv: list[str] | None = None) -> int:
             print(relatorio(itens))
             return 0 if all(i.pronto or not i.obrigatorio for i in itens) else 1
         if args.comando == "novo":
-            _imprimir(servico.enviar_roteiro(config, servico.ler_arquivo_roteiro(args.arquivo), args.perfil))
+            r = servico.enviar_roteiro(config, servico.ler_arquivo_roteiro(args.arquivo), args.perfil)
+            if r["situacao"] == "aguardando_conversao":
+                r = {k: v for k, v in r.items() if k not in ("instrucoes", "formato_da_resposta")}
+                r["proximo_passo"] = (f"Texto livre: peça ao Claude para ler {r['arquivos']['pedido.md']} e entregar com "
+                                      f"fos conversao {r['conversao']} resposta.json")
+            _imprimir(r)
+        elif args.comando == "conversao":
+            from pathlib import Path
+
+            r = servico.entregar_conversao(config, args.conversao, Path(args.arquivo).expanduser().read_text(encoding="utf-8"))
+            _imprimir(r)
+            return 2 if r.get("situacao") == "corrigir" else 0
+        elif args.comando == "revisar":
+            from pathlib import Path
+
+            if args.resposta:
+                r = servico.entregar_revisao(config, args.projeto, Path(args.resposta).expanduser().read_text(encoding="utf-8"))
+            else:
+                r = servico.revisar_roteiro(config, args.projeto)
+                if r["situacao"] == "aguardando_revisao":
+                    r = {k: v for k, v in r.items() if k not in ("instrucoes", "formato_da_resposta")}
+            _imprimir(r)
         elif args.comando == "validar":
             r = servico.validar_padrao(config, args.projeto)
             print(open(r["arquivos"]["validacao"], encoding="utf-8").read())

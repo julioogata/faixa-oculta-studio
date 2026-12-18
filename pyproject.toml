@@ -25,6 +25,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "faixa_oculta_studio.desenho" = ["pecas/*.py"]
+"faixa_oculta_studio.roteiro" = ["modelo-ab.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
