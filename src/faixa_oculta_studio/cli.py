@@ -42,6 +42,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--velocidade", type=float, default=None, help="acelerar a faixa (padrão: não mexe)")
     s.add_argument("--transcricao", default=None, help="usar uma transcrição que já existe (transcript.json)")
 
+    s = sub.add_parser("pacote", help="gera legenda, título, fontes e conferência do projeto")
+    s.add_argument("projeto")
+
+    s = sub.add_parser("mcp", help="inicia o servidor MCP para agentes online")
+    s.add_argument("--http", action="store_true", help="HTTP em 127.0.0.1 (para usar atrás de túnel com senha)")
+    s.add_argument("--porta", type=int, default=8765)
+
     s = sub.add_parser("status", help="mostra em que etapa o projeto está")
     s.add_argument("projeto")
 
@@ -71,6 +78,15 @@ def main(argv: list[str] | None = None) -> int:
             r = servico.preparar_narracao(config, args.projeto, args.audio, args.tratar_voz, args.velocidade, tr)
             _imprimir(r)
             return 2 if r["situacao"] == "parada" else 0
+        elif args.comando == "pacote":
+            from .pacote import gerar_pacote
+            from .projeto import Projeto
+
+            _imprimir(gerar_pacote(Projeto.abrir(config, args.projeto)))
+        elif args.comando == "mcp":
+            from .mcp_servidor import rodar
+
+            rodar(http=args.http, porta=args.porta)
         elif args.comando == "status":
             from .projeto import Projeto
 
