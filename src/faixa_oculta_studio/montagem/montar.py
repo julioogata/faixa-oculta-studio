@@ -20,6 +20,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ..config import Config
+from ..desenho.kit import pecas_studio
 from ..erros import ErroProjeto, ErroStudio
 from ..narracao.audio import _ffmpeg, _rodar, duracao
 from ..projeto import Projeto, slug
@@ -68,6 +69,8 @@ def preparar_composicao(config: Config, projeto: Projeto) -> Path:
     shutil.copyfile(build, pasta / "build.py")
     for arq in (projeto.pasta / "personagens").glob("personagens*.py"):
         shutil.copyfile(arq, pasta / arq.name)
+    for nome, codigo in pecas_studio().items():  # peças do Studio (rosto em três-quartos)
+        (pasta / nome).write_text(codigo, encoding="utf-8")
     for nome in ("narracao.wav", "palavras.json"):
         origem = projeto.pasta / "audio" / nome
         if not origem.exists():

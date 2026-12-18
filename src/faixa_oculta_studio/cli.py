@@ -65,6 +65,10 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("pacote", help="gera legenda, título, fontes e conferência do projeto")
     s.add_argument("projeto")
 
+    s = sub.add_parser("ficha", help="ficha facial (4 expressões, frente e três-quartos) de personagens que já estão no kit")
+    s.add_argument("funcoes", nargs="+", help="nomes das funções do kit (ex.: sandy junior)")
+    s.add_argument("--saida", default=None, help="pasta da ficha (padrão: studio-projetos/_fichas/<nomes>)")
+
     s = sub.add_parser("referencia", help="rede de segurança: vídeo de referência e conferência do que mudou")
     s.add_argument("acao", choices=["criar", "conferir"])
     s.add_argument("--numero", default="50", help="vídeo do kit usado como referência (padrão: 50)")
@@ -126,6 +130,13 @@ def main(argv: list[str] | None = None) -> int:
             from .projeto import Projeto
 
             _imprimir(gerar_pacote(Projeto.abrir(config, args.projeto)))
+        elif args.comando == "ficha":
+            from pathlib import Path
+
+            from .desenho.personagens import ficha_do_kit
+
+            saida = Path(args.saida).expanduser() if args.saida else Path(config.pastas.projetos) / "_fichas" / "-".join(args.funcoes)[:60]
+            _imprimir(ficha_do_kit(config, args.funcoes, saida))
         elif args.comando == "referencia":
             from . import referencia
 

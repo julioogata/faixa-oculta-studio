@@ -31,6 +31,15 @@ MODULOS_PROIBIDOS = {"os", "sys", "subprocess", "shutil", "socket", "pathlib", "
                      "urllib", "http", "glob", "pickle", "ctypes"}
 
 
+# Peças do próprio Studio (não são do kit nem de um vídeo): entram em todo desenho e em toda composição do Studio,
+# depois dos personagens. Hoje: tres_quartos() (rosto virado em três-quartos para qualquer personagem).
+PASTA_PECAS_STUDIO = Path(__file__).parent / "pecas"
+
+
+def pecas_studio() -> dict[str, str]:
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(PASTA_PECAS_STUDIO.glob("personagens*.py"))}
+
+
 class ErroDesenho(ErroStudio):
     """O código de um desenho não rodou ou não passou na conferência."""
 
@@ -111,6 +120,14 @@ class Kit:
             nomes.update(re.findall(r"^def ([A-Za-z_][A-Za-z0-9_]*)\(", arq.read_text(encoding="utf-8"), re.M))
         return nomes
 
+    def descricao_da_funcao(self, nome: str) -> str:
+        """O comentário que o kit põe na linha do def (ex.: '# rosto redondo, topete...'), se houver."""
+        for arq in sorted(self.pecas.glob("*.py")):
+            m = re.search(rf"^def {re.escape(nome)}\(.*?#\s*(.+)$", arq.read_text(encoding="utf-8"), re.M)
+            if m:
+                return m.group(1).strip()
+        return ""
+
     def desenhar(self, chamadas: dict[str, str], extras: dict[str, str] | None = None, timeout: int = 90) -> dict[str, str]:
         """Roda expressões do kit e devolve o SVG de cada uma.
 
@@ -131,7 +148,7 @@ class Kit:
             os.symlink(self.pasta, raiz / "kit", target_is_directory=True)
             video = raiz / "video-fos"
             (video / "compositions").mkdir(parents=True)
-            for nome, codigo in extras.items():
+            for nome, codigo in {**extras, **pecas_studio()}.items():
                 (video / nome).write_text(codigo, encoding="utf-8")
             (video / "chamadas.json").write_text(json.dumps(chamadas, ensure_ascii=False), encoding="utf-8")
             (video / "rodar.py").write_text(_RODAR, encoding="utf-8")
@@ -165,7 +182,7 @@ class Kit:
             os.symlink(self.pasta, raiz / "kit", target_is_directory=True)
             video = raiz / "video-fos"
             (video / "compositions").mkdir(parents=True)
-            for nome, codigo in {**extras, **dados}.items():
+            for nome, codigo in {**extras, **pecas_studio(), **dados}.items():
                 (video / nome).write_text(codigo, encoding="utf-8")
             (video / "rodar.py").write_text(script, encoding="utf-8")
             try:

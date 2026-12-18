@@ -23,6 +23,9 @@ fos = "faixa_oculta_studio.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"faixa_oculta_studio.desenho" = ["pecas/*.py"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]

@@ -3,7 +3,8 @@
 Para cada personagem do roteiro, a IA (Claude) escreve o desenho em Python no mesmo traço do kit
 (personagensNN.py), ou reaproveita um personagem que o kit já tem. O Studio então:
 1. confere e roda o código no kit (sem mexer no kit);
-2. monta a ficha: rosto em close com 4 expressões + corpo inteiro em 3 poses, nome e traços;
+2. monta a ficha facial: rosto em close com 4 expressões, de frente e em três-quartos (8 closes), corpo inteiro em
+   3 poses, nome, traços e a fonte de referência de cada traço; a imagem sai em dobro para ver com zoom;
 3. manda a ficha (imagem) para a IA conferir se cada traço do roteiro aparece e se o padrão do canal se manteve;
 4. se algo falhar, pede correção com a lista de problemas (até o limite de regerações do config);
 5. deixa a etapa 'pronta' para o Julio aprovar. Nada é aprovado sozinho.
@@ -29,11 +30,13 @@ EXPRESSOES = {  # nome -> parâmetros do person() do kit
     "surpresa": {"mouth": "o", "brows": "up", "lid": 0},
     "preocupada": {"mouth": "frown", "brows": "worried"},
 }
-POSES = {
-    "parado": {},
-    "braços para cima": {"arm_l": (130, None), "arm_r": (-130, None)},
-    "de lado (espelhado)": {"flip": True, "arm_r": (-60, None)},
+ANGULOS = ("frente", "três-quartos")  # três-quartos: tres_quartos() das peças do Studio
+POSES = {  # nome -> (parâmetros, em três-quartos?)
+    "parado": ({}, False),
+    "braços para cima": ({"arm_l": (130, None), "arm_r": (-130, None)}, False),
+    "três-quartos": ({"arm_r": (-60, None)}, True),
 }
+ZOOM_FICHA = 2  # a ficha.png sai com o dobro de pixels, para o Julio ampliar os rostos
 
 REGRAS = """Você desenha personagens para o canal Faixa Oculta (vídeos curtos sobre histórias da música brasileira).
 O visual é fixo e não pode mudar: ilustração 2D feita à mão, contorno preto grosso, bonecos com corpo de palito e
@@ -53,6 +56,13 @@ Como criar um personagem novo (siga o exemplo do arquivo de personagens mais rec
 - O código é só desenho: pode usar math, re e as peças do kit. Não abra arquivos, não importe outros módulos.
 - Se o kit já tem o personagem (mesma pessoa, mesma fase da vida), reaproveite a função existente e não escreva
   código novo para ele.
+- Rosto em dois ângulos: o Studio desenha cada personagem de frente e em três-quartos com tres_quartos(lambda: ...),
+  que vira o rosto desenhado pelo desenhos.face. Por isso tudo o que fica no rosto (bigode, barba, óculos, pinta,
+  brinco, maquiagem) entra trocando desenhos.face (como a barba no exemplo), nunca colado por cima depois do
+  person(); senão fica parado de frente quando o rosto vira.
+- Para cada traço, diga em 'referencias' onde ele pode ser conferido numa imagem real da pessoa naquela fase
+  (ex.: "capa do disco Alucinação, 1976", "foto do show no Canecão, 1980"). Não invente: se não souber uma fonte
+  exata, diga o que precisa ser conferido e escreva "fonte a confirmar".
 """
 
 ESQUEMA_PERSONAGENS: dict[str, Any] = {
@@ -67,8 +77,17 @@ ESQUEMA_PERSONAGENS: dict[str, Any] = {
                     "funcao": {"type": "string"},
                     "reusado": {"type": "boolean"},
                     "tracos": {"type": "array", "items": {"type": "string"}},
+                    "referencias": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"traco": {"type": "string"}, "fonte": {"type": "string"}},
+                            "required": ["traco", "fonte"],
+                            "additionalProperties": False,
+                        },
+                    },
                 },
-                "required": ["nome", "funcao", "reusado", "tracos"],
+                "required": ["nome", "funcao", "reusado", "tracos", "referencias"],
                 "additionalProperties": False,
             },
         },
@@ -106,6 +125,7 @@ class FichaPersonagem:
     reusado: bool
     tracos: list[str]
     erros: list[str] = field(default_factory=list)
+    referencias: list[dict[str, str]] = field(default_factory=list)  # [{traco, fonte}]
 
 
 @dataclass
@@ -139,38 +159,51 @@ def _pedido_desenho(kit: Kit, projeto: Projeto, numero: int, correcao: str = "")
     return Pedido(fixo=fixo, mensagem="\n".join(linhas), esquema=ESQUEMA_PERSONAGENS, esforco="high")
 
 
+def _chamada(funcao: str, pid: str, kw: dict, tres_quartos: bool) -> str:
+    expr = f'{funcao}("{pid}", 0, 0, 1.0, **{kw!r})'
+    return f"tres_quartos(lambda: {expr})" if tres_quartos else expr
+
+
 def _chamadas_ficha(fichas: list[FichaPersonagem]) -> dict[str, str]:
     chamadas: dict[str, str] = {}
     for i, f in enumerate(fichas):
-        for j, (nome, kw) in enumerate(EXPRESSOES.items()):
-            chamadas[f"{i}-rosto-{j}"] = f'{f.funcao}("fr{i}{j}", 0, 0, 1.0, **{kw!r})'
-        for j, (nome, kw) in enumerate(POSES.items()):
-            chamadas[f"{i}-pose-{j}"] = f'{f.funcao}("fp{i}{j}", 0, 0, 1.0, **{kw!r})'
+        for a, angulo in enumerate(ANGULOS):
+            for j, kw in enumerate(EXPRESSOES.values()):
+                chamadas[f"{i}-rosto-{a}-{j}"] = _chamada(f.funcao, f"fr{i}{a}{j}", kw, angulo != "frente")
+        for j, (kw, tq) in enumerate(POSES.values()):
+            chamadas[f"{i}-pose-{j}"] = _chamada(f.funcao, f"fp{i}{j}", kw, tq)
     return chamadas
 
 
 def montar_ficha_svg(fichas: list[FichaPersonagem], desenhos: dict[str, str]) -> str:
-    """Folha de 1080 de largura: por personagem, 4 rostos em close e 3 poses de corpo inteiro."""
-    larg, alt_rosto, alt_corpo, alt_titulo = 1080, 300, 520, 90
-    bloco = alt_titulo + alt_rosto + alt_corpo + 30
-    altura = max(bloco * len(fichas), 200)
-    partes = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{larg}" height="{altura}" viewBox="0 0 {larg} {altura}">',
+    """Ficha facial, 1080 de largura (a imagem sai em dobro): por personagem, 4 expressões de frente, as mesmas 4
+    em três-quartos e 3 poses de corpo inteiro, com os traços e a fonte de referência de cada um."""
+    larg, alt_rosto, alt_corpo = 1080, 300, 520
+    alturas_titulo = [90 + 24 * len(f.referencias) for f in fichas]
+    blocos = [t + alt_rosto * len(ANGULOS) + alt_corpo + 30 for t in alturas_titulo]
+    altura = max(sum(blocos), 200)
+    partes = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{larg * ZOOM_FICHA}" height="{altura * ZOOM_FICHA}" '
+              f'viewBox="0 0 {larg} {altura}">',
               f'<rect width="{larg}" height="{altura}" fill="#ECE4CF"/>',
               "<style>text{font-family:Inter,Helvetica,Arial,sans-serif;fill:#221d19}</style>"]
     for i, f in enumerate(fichas):
-        y0 = i * bloco
+        y0, alt_titulo = sum(blocos[:i]), alturas_titulo[i]
         tracos = html.escape("; ".join(f.tracos))[:150]
         partes.append(f'<text x="24" y="{y0 + 44}" font-size="34" font-weight="900">{html.escape(f.nome.upper())}'
                       f'<tspan font-size="20" font-weight="400"> · {html.escape(f.funcao)}{" (do kit)" if f.reusado else " (novo)"}</tspan></text>')
         partes.append(f'<text x="24" y="{y0 + 76}" font-size="18">{tracos}</text>')
-        for j, nome in enumerate(EXPRESSOES):
-            x = j * (larg / 4)
-            svg = desenhos.get(f"{i}-rosto-{j}", "")
-            partes.append(_celula(svg, x, y0 + alt_titulo, larg / 4, alt_rosto, "-150 -640 300 400", nome))
+        for r, ref in enumerate(f.referencias):
+            partes.append(f'<text x="24" y="{y0 + 100 + 24 * r}" font-size="16" fill="#5b4a3a">• '
+                          f'{html.escape(ref.get("traco", ""))[:50]}: {html.escape(ref.get("fonte", ""))[:90]}</text>')
+        for a, angulo in enumerate(ANGULOS):
+            for j, nome in enumerate(EXPRESSOES):
+                svg = desenhos.get(f"{i}-rosto-{a}-{j}", "")
+                partes.append(_celula(svg, j * (larg / 4), y0 + alt_titulo + a * alt_rosto, larg / 4, alt_rosto,
+                                      "-150 -640 300 400", f"{nome} · {angulo}"))
         for j, nome in enumerate(POSES):
-            x = j * (larg / 3)
             svg = desenhos.get(f"{i}-pose-{j}", "")
-            partes.append(_celula(svg, x, y0 + alt_titulo + alt_rosto, larg / 3, alt_corpo, "-260 -660 520 700", nome))
+            partes.append(_celula(svg, j * (larg / 3), y0 + alt_titulo + alt_rosto * len(ANGULOS), larg / 3, alt_corpo,
+                                  "-260 -660 520 700", nome))
     partes.append("</svg>")
     return "\n".join(partes)
 
@@ -192,7 +225,10 @@ def _pedido_conferencia(projeto: Projeto, fichas: list[FichaPersonagem], imagem:
               "Para cada personagem: o roteiro pede os traços abaixo. Eles aparecem e dá para reconhecer a pessoa?",
               "Confira também o padrão do canal: contorno preto grosso, cores chapadas, corpo de palito, cabeça grande, "
               "nada cortado ou fora do lugar (cabelo solto da cabeça, olhos fora do rosto, braço quebrado), "
-              "e as 4 expressões precisam ser diferentes entre si.", ""]
+              "e as 4 expressões precisam ser diferentes entre si.",
+              "Rosto: a 1ª fileira de closes é de frente e a 2ª em três-quartos. Nas duas tem que ser a mesma pessoa, com "
+              "os mesmos traços (bigode, barba, óculos, brincos viram junto com o rosto, nada fica parado de frente).",
+              ""]
     descr = {p.nome: p.descricao for p in r.parte_a.personagens}
     for f in fichas:
         linhas.append(f"- {f.nome} ({f.funcao}): roteiro diz '{descr.get(f.nome, '')}'; traços: {'; '.join(f.tracos)}")
@@ -226,7 +262,8 @@ def gerar_personagens(config: Config, projeto: Projeto, cliente: ClienteBase, ki
     for tentativa in range(1, limite + 1):
         projeto.log.info("personagens", f"Pedindo os personagens à IA (tentativa {tentativa} de {limite}).")
         dados = cliente.pedir(_pedido_desenho(kit, projeto, numero, correcao), usar_cache=not correcao).json()
-        fichas = [FichaPersonagem(nome=p["nome"], funcao=p["funcao"], reusado=bool(p["reusado"]), tracos=list(p["tracos"]))
+        fichas = [FichaPersonagem(nome=p["nome"], funcao=p["funcao"], reusado=bool(p["reusado"]), tracos=list(p["tracos"]),
+                                  referencias=list(p.get("referencias", [])))
                   for p in dados["personagens"]]
         codigo, obs = dados.get("codigo", ""), dados.get("observacoes", "")
         problemas = _problemas_de_codigo(fichas, codigo, existentes, projeto)
@@ -283,6 +320,25 @@ def gerar_personagens(config: Config, projeto: Projeto, cliente: ClienteBase, ki
     return resultado
 
 
+def ficha_do_kit(config: Config, funcoes: list[str], destino: Path, kit: Kit | None = None) -> dict:
+    """Ficha facial de personagens que já estão no kit (sem IA): para conferir rosto e ângulos antes de reusar."""
+    kit = kit or Kit(config.pastas.kit)
+    existentes = kit.funcoes_existentes()
+    faltam = [f for f in funcoes if f not in existentes]
+    if faltam:
+        raise ErroDesenho("O kit não tem: " + ", ".join(faltam) + ".", "Confira os nomes no kit/CATALOGO.md.")
+    fichas = []
+    for f in funcoes:
+        descr = kit.descricao_da_funcao(f)
+        fichas.append(FichaPersonagem(nome=f, funcao=f, reusado=True, tracos=[descr] if descr else []))
+    desenhos = kit.desenhar(_chamadas_ficha(fichas))
+    destino.mkdir(parents=True, exist_ok=True)
+    (destino / "ficha.svg").write_text(montar_ficha_svg(fichas, desenhos), encoding="utf-8")
+    png = para_png(destino / "ficha.svg", destino / "ficha.png")
+    erros = {k: v for k, v in desenhos.items() if v.startswith("ERRO")}
+    return {"ficha": str(png), "personagens": funcoes, "erros": erros}
+
+
 def _problemas_de_codigo(fichas: list[FichaPersonagem], codigo: str, existentes: set[str],
                          projeto: Projeto) -> list[dict[str, str]]:
     problemas: list[dict[str, str]] = []
@@ -299,6 +355,8 @@ def _problemas_de_codigo(fichas: list[FichaPersonagem], codigo: str, existentes:
             problemas.append({"personagem": f.nome, "problema": f"a função {f.funcao}() não está no código"})
         elif not f.reusado and f.funcao in existentes:
             problemas.append({"personagem": f.nome, "problema": f"{f.funcao}() já existe no kit; use um nome com o sufixo do vídeo"})
+        elif not f.reusado and not f.referencias:
+            problemas.append({"personagem": f.nome, "problema": "faltam as referências dos traços (onde conferir cada um)"})
     if codigo.strip():
         problemas += [{"personagem": "(código)", "problema": p} for p in conferir_codigo(codigo)]
     return problemas

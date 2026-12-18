@@ -15,8 +15,11 @@ from faixa_oculta_studio.projeto import Projeto
 from faixa_oculta_studio.roteiro.parser import ler_roteiro_ab
 
 CARREGAR = '''
-import glob as _glob
+import glob as _glob, types as _types
 S = []
+def _face(pid, brows="sleepy", mouth="flat", lid=0.45, look=(0, 3), cheeks=False, mustache=None, closed=False, nose=True):
+    return f'<g id="{pid}-eyes"></g><path data-face="{mouth}" data-nose="{nose}"/>'
+desenhos = _types.SimpleNamespace(face=_face, NOSE="#E2A09A")
 CSS = ".paper { background:#ECE4CF; }"
 def scene(sid, d, art, html_over, js, dark=False, **kw):
     pass
@@ -30,7 +33,8 @@ def add(i, sid, art, over, js, **kw):
 def _p(d, fill="none", sw=6):
     return f'<path d="{d}" fill="{fill}" stroke="#221d19" stroke-width="{sw}"/>'
 def person(pid, x, y, s=1.0, mouth="flat", brows="sleepy", flip=False, **kw):
-    return f'<g transform="translate({x},{y}) scale({s})"><g id="{pid}">' + _p("M0,0 L0,-300") + f'<circle cy="-420" r="90" data-m="{mouth}"/></g></g>'
+    return (f'<g transform="translate({x},{y}) scale({s})"><g id="{pid}">' + _p("M0,0 L0,-300") + f'<circle cy="-420" r="90" data-m="{mouth}"/>'
+            + desenhos.face(pid, brows, mouth, 0.45, (0, 3), False, None, False, True) + '</g></g>')
 def velho(pid, x, y, s, **kw):
     return person(pid, x, y, s, **kw)
 for _arq in sorted(_glob.glob(os.path.join(HERE, "personagens*.py"))):
@@ -70,8 +74,10 @@ def elis51(pid, x, y, s, **kw):
 
 def _resposta(codigo: str = CODIGO_BOM, funcoes=("belchior51", "elis51")) -> str:
     return json.dumps({"personagens": [
-        {"nome": "Belchior", "funcao": funcoes[0], "reusado": False, "tracos": ["bigode", "cabelo comprido"]},
-        {"nome": "Elis Regina", "funcao": funcoes[1], "reusado": False, "tracos": ["cabelo curto", "microfone"]}],
+        {"nome": "Belchior", "funcao": funcoes[0], "reusado": False, "tracos": ["bigode", "cabelo comprido"],
+         "referencias": [{"traco": "bigode", "fonte": "capa do disco Alucinação, 1976"}]},
+        {"nome": "Elis Regina", "funcao": funcoes[1], "reusado": False, "tracos": ["cabelo curto", "microfone"],
+         "referencias": [{"traco": "cabelo curto", "fonte": "fonte a confirmar"}]}],
         "codigo": codigo, "observacoes": ""})
 
 
@@ -104,7 +110,10 @@ def test_gera_ficha_e_deixa_pronta_para_o_julio(ambiente):
     pasta = p.pasta / "personagens"
     assert (pasta / "personagens51.py").read_text() == CODIGO_BOM
     ficha = (pasta / "ficha.svg").read_text()
-    assert "BELCHIOR" in ficha and "ELIS REGINA" in ficha and ficha.count('id="fr0') == 4 and ficha.count('id="fp1') == 3
+    assert "BELCHIOR" in ficha and "ELIS REGINA" in ficha and ficha.count('<g id="fr00') == 8 and ficha.count('<g id="fr01') == 8 and ficha.count('<g id="fp1') == 6
+    # Três-quartos: a 2ª fileira passa pelo tres_quartos() (rosto em faixas + nariz de perfil); a de frente, não.
+    assert 'a34c-fr010' in ficha and 'a34c-fr000' not in ficha and 'a34c-fp12' in ficha and 'a34c-fp10' not in ficha
+    assert "capa do disco Alucinação, 1976" in ficha and 'width="2160"' in ficha  # fonte do traço; imagem em dobro
     assert p.estado.etapas["personagens"].situacao == "pronta"  # nunca aprovada sozinha
     pedido = cli.pedidos[0]
     assert "Belchior" in pedido.mensagem and "Sufixo dos nomes novos: 51" in pedido.mensagem
@@ -139,8 +148,18 @@ def test_nao_sobrescreve_peca_do_kit(ambiente):
 
 def test_ficha_mostra_erro_de_desenho():
     f = [FichaPersonagem("Fulano", "fulano51", False, ["óculos"])]
-    svg = montar_ficha_svg(f, {"0-rosto-0": "ERRO: NameError: x"})
+    svg = montar_ficha_svg(f, {"0-rosto-0-0": "ERRO: NameError: x"})
     assert "ERRO: NameError" in svg and "sem desenho" in svg
+
+
+def test_personagem_novo_sem_referencia_volta_para_corrigir(ambiente):
+    cfg, p, kit = ambiente
+    sem = json.loads(_resposta())
+    sem["personagens"][0]["referencias"] = []
+    cli = ClienteGravado([json.dumps(sem), _resposta()])
+    r = gerar_personagens(cfg, p, cli, kit=kit, numero=51, conferir_visual=False)
+    assert r.tentativas == 2 and r.problemas == []
+    assert "faltam as referências dos traços" in cli.pedidos[1].mensagem
 
 
 def test_cache_local_nao_paga_duas_vezes(tmp_path: Path):
@@ -166,3 +185,18 @@ def test_servico_devolve_resumo_para_o_mcp(ambiente):
                                   conferir_visual=False)
     assert r["situacao"] == "pronta" and r["personagens"][0]["funcao"] == "belchior51"
     assert "ficha.svg" in r["arquivos"]
+
+
+def test_ficha_de_personagem_do_kit(tmp_path: Path, monkeypatch):
+    from faixa_oculta_studio.desenho import personagens as P
+
+    kit = _kit(tmp_path)
+    (kit.pecas / "personagens50.py").write_text("def velho(pid, x, y, s, **kw):  # careca, bigode branco\n"
+                                                "    return person(pid, x, y, s, **kw)\n", encoding="utf-8")
+    monkeypatch.setattr(P, "para_png", lambda origem, destino: destino)
+    cfg = Config(pastas=Pastas(faixa_oculta=tmp_path / "fo", projetos=tmp_path / "proj", kit=kit.pasta))
+    r = P.ficha_do_kit(cfg, ["velho"], tmp_path / "f")
+    ficha = (tmp_path / "f" / "ficha.svg").read_text()
+    assert r["erros"] == {} and "careca, bigode branco" in ficha and "três-quartos" in ficha and "a34c-fr010" in ficha
+    with pytest.raises(ErroDesenho, match="O kit não tem: nao_existe"):
+        P.ficha_do_kit(cfg, ["nao_existe"], tmp_path / "g")
