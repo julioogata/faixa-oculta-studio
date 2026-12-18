@@ -30,7 +30,7 @@ EXPRESSOES = {  # nome -> parâmetros do person() do kit
     "surpresa": {"mouth": "o", "brows": "up", "lid": 0},
     "preocupada": {"mouth": "frown", "brows": "worried"},
 }
-ANGULOS = ("frente", "três-quartos")  # três-quartos: tres_quartos() das peças do Studio
+ANGULOS = ("frente", "três-quartos")  # três-quartos: tres_quartos() das peças do Studio (nas cenas: "tres_quartos")
 POSES = {  # nome -> (parâmetros, em três-quartos?)
     "parado": ({}, False),
     "braços para cima": ({"arm_l": (130, None), "arm_r": (-130, None)}, False),

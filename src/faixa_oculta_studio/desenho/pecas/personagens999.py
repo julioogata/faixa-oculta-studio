@@ -56,3 +56,33 @@ def tres_quartos(desenhar):
         return desenhar()
     finally:
         desenhos.face = de_frente
+
+
+# ---------- expressão planejada por cena ----------
+# As mesmas 4 expressões da ficha facial aprovada (o Studio confere que são iguais às de personagens.py).
+EXPRESSOES_FOS = {
+    "neutra": {},
+    "alegre": {"mouth": "grin", "brows": "up"},
+    "surpresa": {"mouth": "o", "brows": "up", "lid": 0},
+    "preocupada": {"mouth": "frown", "brows": "worried"},
+}
+ANGULOS_FOS = ("frente", "tres_quartos")
+
+
+def ator(funcao, pid, x, y, s=1.0, expressao="neutra", angulo="frente", **kw):
+    """Um personagem aprovado numa cena, com a expressão e o ângulo do plano de expressões.
+
+    Ex.: ator(sandy, "sa4", 360, 1090, 1.0, "surpresa", "tres_quartos", arm_l=(130, None))
+    A expressão manda na boca e nas sobrancelhas; os outros parâmetros (braços, olhar, flip...) passam direto.
+    O grupo leva marcas (data-fos-*) que o Studio lê para conferir a cena contra o plano.
+    """
+    if expressao not in EXPRESSOES_FOS:
+        raise ValueError(f"expressão fora da ficha aprovada: {expressao}")
+    if angulo not in ANGULOS_FOS:
+        raise ValueError(f"ângulo desconhecido: {angulo}")
+    params = dict(kw)
+    params.update(EXPRESSOES_FOS[expressao])
+    desenhar = lambda: funcao(pid, x, y, s, **params)  # noqa: E731
+    svg = tres_quartos(desenhar) if angulo == "tres_quartos" else desenhar()
+    return (f'<g data-fos-ator="{funcao.__name__}" data-fos-pid="{pid}" data-fos-expressao="{expressao}" '
+            f'data-fos-angulo="{angulo}">{svg}</g>')

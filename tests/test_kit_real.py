@@ -1,0 +1,60 @@
+"""Testes com o kit de verdade (só no Mac do Julio ou numa cópia do kit).
+
+Rodam quando FOS_KIT_REAL aponta para a pasta kit/ (ex.: ~/Desktop/Skills Claudio/faixa-oculta/kit).
+As imagens saem em FOS_SAIDA (padrão: pasta temporária) para o Julio olhar.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from faixa_oculta_studio.desenho.cenas import Corte, atores_da_cena, cabecalho_build, conferir_expressoes, montar_folha_html
+from faixa_oculta_studio.desenho.kit import Kit
+from faixa_oculta_studio.desenho.rasterizar import para_png
+
+KIT = os.environ.get("FOS_KIT_REAL")
+pytestmark = pytest.mark.skipif(not KIT, reason="precisa de FOS_KIT_REAL (pasta do kit de verdade)")
+
+
+@pytest.fixture
+def saida(tmp_path: Path) -> Path:
+    p = Path(os.environ.get("FOS_SAIDA") or tmp_path).expanduser()
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+CENAS_EXPRESSAO = [
+    ("ACORDOU!", 'floor(905) + ator(sandy, "s0", 360, 1100, 1.0, "surpresa", "frente", arm_l=(130, None), arm_r=(-130, None))',
+     [("sandy", "s0", "surpresa", "frente")]),
+    ("O SEGREDO", 'floor(905) + ator(noely, "n1", 210, 1080, .84, "preocupada", "tres_quartos") + '
+                  'ator(feio, "f1", 520, 1080, .9, "alegre", "tres_quartos", flip=True)',
+     [("noely", "n1", "preocupada", "tres_quartos"), ("feio", "f1", "alegre", "tres_quartos")]),
+    ("NO ESTÚDIO", 'floor(905) + ator(sandy, "s2", 230, 1080, .9, "alegre", "tres_quartos", arm_r=(-150, "mic")) + '
+                   'ator(junior, "j2", 520, 1080, .9, "neutra", "tres_quartos", flip=True)',
+     [("sandy", "s2", "alegre", "tres_quartos"), ("junior", "j2", "neutra", "tres_quartos")]),
+    ("VIROU HIT", 'floor(905) + ator(junior, "j3", 360, 1100, 1.0, "alegre", "frente")',
+     [("junior", "j3", "alegre", "frente")]),
+]
+
+
+def test_expressao_planejada_no_kit_real(saida: Path):
+    kit = Kit(Path(KIT).expanduser())
+    cortes = [Corte(i, i * 2.0, i * 2.0 + 2.0, t, "narracao") for i, (t, _, _) in enumerate(CENAS_EXPRESSAO)]
+    cab = cabecalho_build("Teste do módulo 2", 999, cortes, 8.0)
+    codigo = "".join(f'add({i}, "c{i}-t", {arte}, cst("st{i}", "{t}", TOP, 110), lambda d: "")\n'
+                     for i, (t, arte, _) in enumerate(CENAS_EXPRESSAO))
+    previa = kit.previa_build(cab, codigo)
+    assert "erro" not in previa, previa.get("erro")
+    plano = [{"indice": i, "personagens": [dict(zip(("funcao", "pid", "expressao", "angulo"), a), motivo="teste")
+                                            for a in atores]} for i, (_, _, atores) in enumerate(CENAS_EXPRESSAO)]
+    problemas, avisos = conferir_expressoes(cortes, plano, previa, {"sandy", "noely", "feio", "junior"})
+    assert problemas == [] and avisos == []
+    assert atores_da_cena(previa["cenas"][1]["art"])[1] == {"funcao": "feio", "pid": "f1", "expressao": "alegre",
+                                                            "angulo": "tres_quartos"}
+    pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa["css"], colunas=4, escala=0.5, plano=plano)
+    (saida / "modulo2-expressoes.html").write_text(pagina, encoding="utf-8")
+    png = para_png(saida / "modulo2-expressoes.html", saida / "modulo2-expressoes.png", larg, alt)
+    assert png.stat().st_size > 50_000

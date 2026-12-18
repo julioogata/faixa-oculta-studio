@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ from ..erros import ErroProjeto
 from ..ia import ClienteBase, Pedido
 from ..projeto import Projeto
 from .kit import ErroDesenho, Kit, conferir_codigo
+from .personagens import EXPRESSOES
 from .rasterizar import ErroRasterizar, para_png
 
 REGRAS_CENAS = """Você monta as cenas de um vídeo do canal Faixa Oculta (histórias da música brasileira), escrevendo o
@@ -48,6 +50,17 @@ Regras do canal que valem para toda cena:
 - Chamada para seguir só na tela (textos da tela final), nunca na narração.
 - A animação mexe a cena o tempo todo (o kit tem osc, headbob, slam, pop, jig...). Nenhum trecho parado.
 - Não chame finish(); não abra arquivos; não importe módulos. AUDIO, DUR e T já estão definidos.
+
+Expressão planejada por cena (rosto aprovado na ficha):
+- Antes de desenhar, planeje em 'cenas' cada personagem de cada cena: função, pid, expressão, ângulo e o motivo,
+  tirado do que é falado naquele corte (ex.: "ela acorda com a ideia" -> surpresa).
+- Expressões permitidas (as 4 da ficha aprovada): neutra, alegre, surpresa, preocupada. Ângulos: frente, tres_quartos.
+  Use tres_quartos quando o personagem olha para alguém ou para um objeto ao lado (com flip=True ele vira para a
+  esquerda); frente quando fala com quem assiste.
+- Todo personagem aprovado entra na cena por ator(funcao, pid, x, y, s, expressao, angulo, **outros), por exemplo
+  ator(sandy, "sa4", 360, 1090, 1.0, "surpresa", "tres_quartos", arm_l=(130, None)). Não passe mouth/brows: a
+  expressão manda neles. O pid continua prefixando os ids (as animações por #pid-head etc. funcionam igual).
+- A expressão acompanha a história: não repita a mesma expressão em todas as cenas; a virada pede mudança de rosto.
 """
 
 ESQUEMA_CENAS: dict[str, Any] = {
@@ -59,8 +72,22 @@ ESQUEMA_CENAS: dict[str, Any] = {
             "items": {
                 "type": "object",
                 "properties": {"indice": {"type": "integer"}, "resumo": {"type": "string"},
-                               "objeto_central": {"type": "boolean"}},
-                "required": ["indice", "resumo", "objeto_central"],
+                               "objeto_central": {"type": "boolean"},
+                               "personagens": {
+                                   "type": "array",
+                                   "items": {
+                                       "type": "object",
+                                       "properties": {
+                                           "funcao": {"type": "string"}, "pid": {"type": "string"},
+                                           "expressao": {"type": "string", "enum": list(EXPRESSOES)},
+                                           "angulo": {"type": "string", "enum": ["frente", "tres_quartos"]},
+                                           "motivo": {"type": "string"},
+                                       },
+                                       "required": ["funcao", "pid", "expressao", "angulo", "motivo"],
+                                       "additionalProperties": False,
+                                   },
+                               }},
+                "required": ["indice", "resumo", "objeto_central", "personagens"],
                 "additionalProperties": False,
             },
         },
@@ -108,6 +135,7 @@ class ResultadoCenas:
     custo_usd: float
     observacoes: str = ""
     resumos: list[dict[str, Any]] = field(default_factory=list)
+    avisos: list[str] = field(default_factory=list)
 
 
 def montar_cortes(sincronia: dict[str, Any], palavras: list[dict[str, Any]], textos_tela_final: list[str]) -> list[Corte]:
@@ -186,10 +214,12 @@ def _pedido_conferencia(projeto: Projeto, cortes: list[Corte], folha: Path, fich
 
 
 def montar_folha_html(cortes: list[Corte], cenas: list[dict[str, Any]], css: str, colunas: int = 5,
-                      escala: float = 0.3) -> tuple[str, int, int]:
+                      escala: float = 0.3, plano: list[dict[str, Any]] | None = None) -> tuple[str, int, int]:
     """Página com todas as cenas (miniaturas 720x1280) e o texto de cada uma. Devolve (html, largura, altura)."""
     w, h = int(720 * escala), int(1280 * escala)
-    cel_h = h + 70
+    cel_h = h + 90
+    rostos = {int(c.get("indice", -1)): ", ".join(f"{p['funcao']} {p['expressao']}{' 3/4' if p['angulo'] == 'tres_quartos' else ''}"
+                                                  for p in c.get("personagens", [])) for c in (plano or [])}
     linhas = (len(cortes) + colunas - 1) // colunas
     larg, alt = colunas * (w + 12) + 12, linhas * (cel_h + 12) + 12
     por_inicio = {round(c["inicio"], 2): c for c in cenas}
@@ -204,14 +234,16 @@ def montar_folha_html(cortes: list[Corte], cenas: list[dict[str, Any]], css: str
                      f'<svg class="art" viewBox="0 0 720 1280">{cena["art"]}</svg>{cena["over"]}</div></div>')
         celulas.append(f'<div class="cel"><div class="quadro" style="width:{w}px;height:{h}px">{miolo}'
                        f'<div class="legenda"></div></div><p><b>{c.indice}</b> {c.inicio_s:.2f}s · '
-                       f'{html.escape(c.tipo if c.tipo != "narracao" else "")} {html.escape(c.texto[:70])}</p></div>')
+                       f'{html.escape(c.tipo if c.tipo != "narracao" else "")} {html.escape(c.texto[:70])}'
+                       + (f'<br><i>{html.escape(rostos[c.indice][:60])}</i>' if rostos.get(c.indice) else "") + '</p></div>')
     pagina = f"""<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=League+Gothic&family=Inter:wght@400;900&display=block">
 <style>
 {css}
 body {{ margin:0; background:#d8cfb8; font-family:Inter, Helvetica, Arial, sans-serif; }}
 .grade {{ display:grid; grid-template-columns:repeat({colunas}, {w}px); gap:12px; padding:12px; }}
-.cel p {{ margin:4px 0 0; font-size:12px; line-height:1.25; height:58px; overflow:hidden; color:#221d19; }}
+.cel p {{ margin:4px 0 0; font-size:12px; line-height:1.25; height:76px; overflow:hidden; color:#221d19; }}
+.cel p i {{ color:#7a4a1c; }}
 .quadro {{ position:relative; overflow:hidden; border:2px solid #221d19; }}
 .mini {{ position:absolute; left:0; top:0; width:720px; height:1280px; transform-origin:0 0; }}
 .legenda {{ position:absolute; left:0; right:0; top:{0.77 * h:.0f}px; height:{0.1 * h:.0f}px; background:rgba(192,57,43,.18); }}
@@ -235,6 +267,56 @@ def _problemas_estrutura(cortes: list[Corte], previa: dict[str, Any]) -> list[di
     for s in sorted({s for s in sids if sids.count(s) > 1}):
         problemas.append({"cena": -1, "problema": f"o nome de cena '{s}' se repete"})
     return problemas
+
+
+_MARCA = re.compile(r'data-fos-ator="([^"]+)" data-fos-pid="([^"]+)" data-fos-expressao="([^"]+)" data-fos-angulo="([^"]+)"')
+_CABECA = re.compile(r'id="([A-Za-z0-9_]+)-head"')
+
+
+def atores_da_cena(arte: str) -> list[dict[str, str]]:
+    """Os personagens que a cena desenhou com ator(), lidos das marcas no SVG."""
+    return [{"funcao": m[1], "pid": m[2], "expressao": m[3], "angulo": m[4]} for m in _MARCA.finditer(arte)]
+
+
+def conferir_expressoes(cortes: list[Corte], plano: list[dict[str, Any]], previa: dict[str, Any],
+                        aprovados: set[str]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Confere cada cena contra o plano de expressões. Devolve (problemas, avisos)."""
+    problemas: list[dict[str, Any]] = []
+    avisos: list[str] = []
+    por_indice = {int(c.get("indice", -1)): c for c in plano}
+    inicio_para_indice = {round(c.inicio_s, 2): c.indice for c in cortes}
+    usadas: list[str] = []
+    for cena in previa.get("cenas", []):
+        i = inicio_para_indice.get(round(cena["inicio"], 2))
+        if i is None:
+            continue
+        planejados = por_indice.get(i, {}).get("personagens", [])
+        desenhados = atores_da_cena(cena["art"])
+        for p in planejados:
+            if p["funcao"] not in aprovados:
+                problemas.append({"cena": i, "problema": f"{p['funcao']} não é personagem aprovado na ficha"})
+            achou = [d for d in desenhados if d["pid"] == p["pid"]]
+            if not achou:
+                problemas.append({"cena": i, "problema": f"o plano tem {p['funcao']} ({p['pid']}), mas a cena não "
+                                                         f"desenha ator({p['funcao']}, \"{p['pid']}\", ...)"})
+                continue
+            d = achou[0]
+            if (d["funcao"], d["expressao"], d["angulo"]) != (p["funcao"], p["expressao"], p["angulo"]):
+                problemas.append({"cena": i, "problema": f"{p['pid']}: o plano pede {p['funcao']} {p['expressao']} "
+                                                         f"{p['angulo']}, a cena desenhou {d['funcao']} {d['expressao']} {d['angulo']}"})
+            usadas.append(p["expressao"])
+        pids_plano = {p["pid"] for p in planejados}
+        for d in desenhados:
+            if d["pid"] not in pids_plano:
+                problemas.append({"cena": i, "problema": f"{d['funcao']} ({d['pid']}) está na cena mas não no plano"})
+        marcados = {d["pid"] for d in desenhados}
+        soltos = sorted({c for c in _CABECA.findall(cena["art"]) if not any(c.startswith(m) for m in marcados)})
+        if soltos:
+            avisos.append(f"cena {i}: rosto desenhado sem ator() ({', '.join(soltos)}); a expressão não foi conferida")
+    if len(usadas) >= 4 and len(set(usadas)) == 1:
+        problemas.append({"cena": -1, "problema": f"todas as cenas com personagem usam a mesma expressão ({usadas[0]}); "
+                                                  "a expressão tem que acompanhar a história"})
+    return problemas, avisos
 
 
 @dataclass
@@ -284,7 +366,7 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
     pers, codigo_pers = ctx.personagens, ctx.codigo_personagens
     limite = limite or max(1, config.geracao.max_regeracoes_por_cena)
     gasto_inicial = cliente.gasto_usd
-    correcao, problemas, aprovado, obs, resumos = "", [], False, "", []
+    correcao, problemas, aprovado, obs, resumos, avisos = "", [], False, "", [], []
     tentativa = 0
     for tentativa in range(1, limite + 1):
         projeto.log.info("cenas", f"Pedindo as {len(cortes)} cenas à IA (tentativa {tentativa} de {limite}).")
@@ -302,8 +384,11 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
             except ErroDesenho as e:
                 previa = {"erro": e.mensagem, "cenas": []}
             problemas = _problemas_estrutura(cortes, previa)
+            if not problemas:
+                aprovados = {x["funcao"] for x in pers.get("personagens", [])}
+                problemas, avisos = conferir_expressoes(cortes, resumos, previa, aprovados)
         if previa.get("cenas"):
-            pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa.get("css", ""))
+            pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa.get("css", ""), plano=resumos)
             (pasta / "folha.html").write_text(pagina, encoding="utf-8")
             (pasta / "folha.json").write_text(json.dumps([larg, alt]), encoding="utf-8")
         if not problemas and conferir_visual:
@@ -325,10 +410,14 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
         projeto.log.aviso("cenas", f"Tentativa {tentativa}: {len(problemas)} problema(s). " + correcao.replace("\n", " "))
     custo = round(cliente.gasto_usd - gasto_inicial, 4)
     r = ResultadoCenas(cortes=cortes, tentativas=tentativa, aprovado_pela_conferencia=aprovado, problemas=problemas,
-                       custo_usd=custo, observacoes=obs, resumos=resumos)
+                       custo_usd=custo, observacoes=obs, resumos=resumos, avisos=avisos)
+    (pasta / "expressoes.json").write_text(json.dumps(
+        [{"indice": c.get("indice"), "personagens": c.get("personagens", [])} for c in resumos], ensure_ascii=False, indent=1),
+        encoding="utf-8")
     (pasta / "cenas.json").write_text(json.dumps(asdict(r), ensure_ascii=False, indent=1), encoding="utf-8")
     projeto.estado.custos_estimados["cenas"] = round(projeto.estado.custos_estimados.get("cenas", 0) + custo, 4)
-    arquivos = [f"cenas/{n}" for n in ("folha.png", "folha.html", "build.py", "cenas.json") if (pasta / n).exists()]
+    arquivos = [f"cenas/{n}" for n in ("folha.png", "folha.html", "build.py", "cenas.json", "expressoes.json")
+                if (pasta / n).exists()]
     if problemas:
         projeto.marcar("cenas", "parada", f"Parei depois de {tentativa} tentativa(s): {len(problemas)} problema(s) nas cenas. "
                        "Você decide.", arquivos)
