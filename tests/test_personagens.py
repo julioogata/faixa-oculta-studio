@@ -144,3 +144,14 @@ def test_estimativa_de_custo():
     # 30 mil caracteres fixos em cache + 2 mil variáveis, 8 mil tokens de saída, 2 pedidos
     c = estimar_custo(2000, 8000, chamadas=2, caracteres_fixos=30000)
     assert 0.3 < c < 0.5
+
+
+def test_servico_devolve_resumo_para_o_mcp(ambiente):
+    from faixa_oculta_studio import servico
+
+    cfg, p, kit = ambiente
+    cfg.pastas.kit = kit.pasta
+    r = servico.gerar_personagens(cfg, p.id, cliente=ClienteGravado([_resposta()]), numero=51,
+                                  conferir_visual=False)
+    assert r["situacao"] == "pronta" and r["personagens"][0]["funcao"] == "belchior51"
+    assert "ficha.svg" in r["arquivos"]

@@ -78,8 +78,9 @@ def criar_servidor() -> Any:
     @mcp.tool()
     @_seguro
     def gerar_personagens(projeto: str) -> dict:
-        """Cria a bíblia de personagens do roteiro (ficha facial e folha de referência)."""
-        return _indisponivel("personagens")
+        """Cria a bíblia de personagens do roteiro: a IA desenha no traço do kit e o Studio monta a ficha
+        (4 expressões em close e 3 poses) e confere. Gasta créditos da API da Anthropic; diga o custo ao Julio."""
+        return servico.gerar_personagens(carregar(), projeto)
 
     @mcp.tool()
     @_seguro

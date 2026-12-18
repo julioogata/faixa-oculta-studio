@@ -167,3 +167,26 @@ def preparar_narracao(config: Config, projeto_id: str, arquivo_audio: str, trata
         "problemas": problemas,
         "arquivos": {a: str(p.pasta / a) for a in arquivos},
     }
+
+
+def gerar_personagens(config: Config, projeto_id: str, cliente: Any = None, numero: int | None = None,
+                      conferir_visual: bool = True) -> dict[str, Any]:
+    """Etapa 3: a IA desenha os personagens no traço do kit; o Studio monta e confere a ficha."""
+    from .desenho.personagens import gerar_personagens as _gerar
+    from .ia import criar_cliente
+
+    p = Projeto.abrir(config, projeto_id)
+    p.pode_comecar("personagens")
+    cliente = cliente or criar_cliente(config, p.pasta / "cache" / "ia")
+    r = _gerar(config, p, cliente, numero=numero, conferir_visual=conferir_visual)
+    e = p.estado.etapas["personagens"]
+    return {
+        "projeto": p.id,
+        "situacao": e.situacao,
+        "mensagem": e.mensagem,
+        "personagens": [{"nome": f.nome, "funcao": f.funcao, "do_kit": f.reusado, "tracos": f.tracos} for f in r.personagens],
+        "tentativas": r.tentativas,
+        "problemas": r.problemas,
+        "custo_usd": r.custo_usd,
+        "arquivos": {Path(a).name: str(p.pasta / a) for a in e.arquivos},
+    }

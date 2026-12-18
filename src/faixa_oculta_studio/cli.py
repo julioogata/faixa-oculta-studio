@@ -42,6 +42,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--velocidade", type=float, default=None, help="acelerar a faixa (padrão: não mexe)")
     s.add_argument("--transcricao", default=None, help="usar uma transcrição que já existe (transcript.json)")
 
+    s = sub.add_parser("personagens", help="a IA desenha os personagens e monta a ficha para você aprovar")
+    s.add_argument("projeto")
+    s.add_argument("--numero", type=int, help="número do vídeo (sufixo das peças novas); padrão: o próximo")
     s = sub.add_parser("pacote", help="gera legenda, título, fontes e conferência do projeto")
     s.add_argument("projeto")
 
@@ -76,6 +79,10 @@ def main(argv: list[str] | None = None) -> int:
 
             tr = TranscritorArquivo(Path(args.transcricao).expanduser()) if args.transcricao else None
             r = servico.preparar_narracao(config, args.projeto, args.audio, args.tratar_voz, args.velocidade, tr)
+            _imprimir(r)
+            return 2 if r["situacao"] == "parada" else 0
+        elif args.comando == "personagens":
+            r = servico.gerar_personagens(config, args.projeto, numero=args.numero)
             _imprimir(r)
             return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "pacote":
