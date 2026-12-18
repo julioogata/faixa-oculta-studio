@@ -8,15 +8,21 @@ Estado em 18/12/2026:
 | Módulo | Situação |
 |---|---|
 | 1. Diagnóstico | pronto |
-| 2. Roteiro A/B | pronto (texto livre chega com o módulo de IA) |
+| 2. Roteiro A/B | pronto; texto livre vira A/B pela IA (sem inventar fatos) e espera o seu OK |
 | 3. Validação anti-flop | pronto |
 | 4. Bíblia de personagens | pronto (pela assinatura via MCP, ou pela API) |
 | 5. Cenas + conferência visual | pronto (pela assinatura via MCP, ou pela API) |
 | 6. Narração anexada + sincronia | pronto |
-| 7. Montagem e render | pronto para 9:16 (`fos video`): só narração, com música, capa e versão leve; 16:9, 1:1 e 4:5 ainda não |
+| 7. Montagem e render | pronto (`fos video`): 9:16 e também 16:9, 1:1 e 4:5 com as cenas recompostas; só narração, com música, capa e versão leve |
 | 8. Legenda e pacote | pronto |
 | 9. Projetos, aprovações e log | pronto |
 | 10. MCP | pronto |
+
+Atualização (módulos 0–8, 18/12/2026): referência do #50 e traço liso em 4K; ficha facial com 4 expressões e
+2 ângulos; expressão planejada por cena; conferência cena a cena (título medido entre 20% e 80%, faixa da legenda,
+texto fora da tela, loop igual à capa) refazendo só a cena que falhou; cache de personagens e cenas aprovados;
+moldes locais (cenas sem IA); formatos 16:9, 1:1 e 4:5 recompostos; perfil YouTube longo; texto livre e
+revisão independente do roteiro.
 
 ## Instalar (no Mac)
 
@@ -51,6 +57,22 @@ fos aprovar <projeto> validacao        # ou --excecao <item> --motivo "..." para
 fos status <projeto>
 fos listar
 ```
+
+Comandos novos (módulos 3–8):
+
+```bash
+fos novo texto-livre.txt               # texto livre: gera o pedido de conversão (assinatura) ou converte (API)
+fos conversao conv-xxxx resposta.json  # entrega a conversão feita pelo Claude; o projeto nasce esperando o seu OK
+fos novo roteiro.txt --perfil longo    # perfil YouTube longo: 3–5 min, 16:9, capítulos, sem loop
+fos revisar <projeto>                  # revisão independente do roteiro (só aponta; não muda nada)
+fos cenas <projeto> --moldes           # rascunho das cenas só com os moldes locais (sem IA, sem custo)
+fos cenas <projeto> --formato youtube  # recompõe as cenas 9:16 aprovadas em 16:9 (ou quadrado, feed45)
+./teste-mac.sh [--render]              # teste real no Mac (com --render: 6 s em cada formato)
+```
+
+Perfil YouTube longo: no roteiro, `Perfil: YouTube longo`; a cena que abre cada capítulo leva o rótulo
+`capítulo N — Título`, e cada capítulo tem cenas marcadas gancho, conflito e virada. O pacote gera
+`descricao-youtube.txt` com a legenda SEO e os capítulos.
 
 Cada projeto fica numa pasta própria em `faixa-oculta/studio-projetos/`, com o roteiro original,
 o roteiro separado, a validação, o estado das etapas e um `log.txt` em português.

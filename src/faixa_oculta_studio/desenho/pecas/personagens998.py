@@ -174,7 +174,7 @@ def m_objeto(i, apelido, objeto, carimbo="", quando=None, fundo="pautado", spec=
     k = _mk()
     if spec:
         arte = (_m_fundo(i, fundo) + _m_ator(spec, f"p{i}", W * .24, _mpe(185), .72 * k, "tres_quartos")
-                + _m_obj(i, objeto, W * .65, H * .52, 1.0 * k))
+                + _m_obj(i, objeto, W * .65, H * (.62 if W > H else .52), 1.0 * k))
     else:
         arte = _m_fundo(i, fundo) + _m_obj(i, objeto, W / 2, H * (.59 if objeto[0] == "ano" else .5), 1.15 * k)
     js = lambda d: (_m_fundo_js(i, fundo, d) + _m_carimbo_js(i, carimbo, sid, quando) + esc(f"#ob{i}", .08)
@@ -186,7 +186,7 @@ def m_tela_final(i, apelido, linhas, spec=None, fundo="pautado"):
     """Tela final: as chamadas na tela (nunca na narração), uma por linha, e um personagem acenando."""
     sid = f"c{i}-{apelido}"
     k = _mk()
-    arte = _m_fundo(i, fundo) + (_m_ator(spec, f"p{i}", W / 2, _mpe(345), .8 * k, arm_r=(-150, None)) if spec else "")
+    arte = _m_fundo(i, fundo) + (_m_ator(spec, f"p{i}", W / 2, _mpe(345 if H >= W else 160), .8 * k, arm_r=(-150, None)) if spec else "")
     over = "".join(STAMPC(f"tf{i}{j}", l, round(H * .234 + 170 * k * j), round((96 if len(_m_sem_tags(l)) <= 14 else 74) * k))
                    for j, l in enumerate(linhas))
     js = lambda d: (_m_fundo_js(i, fundo, d) + "".join(pop(f"#tf{i}{j}", round(.05 + .25 * j, 2)) for j in range(len(linhas)))
