@@ -58,3 +58,24 @@ def test_expressao_planejada_no_kit_real(saida: Path):
     (saida / "modulo2-expressoes.html").write_text(pagina, encoding="utf-8")
     png = para_png(saida / "modulo2-expressoes.html", saida / "modulo2-expressoes.png", larg, alt)
     assert png.stat().st_size > 50_000
+
+
+def test_conferencia_cena_a_cena_no_50(saida: Path):
+    """As 29 cenas do #50 (aprovado e publicado) passam na medição; uma cena estragada é apontada sozinha."""
+    from faixa_oculta_studio.desenho.kit import LINHA_CARREGAR
+    from faixa_oculta_studio.desenho.medir import conferir_cenas
+
+    kit = Kit(Path(KIT).expanduser())
+    video = kit.pasta.parent / "video-50"
+    build = (video / "build.py").read_text(encoding="utf-8")
+    i = build.index(LINHA_CARREGAR) + len(LINHA_CARREGAR)
+    cab, cod = build[:i], build[i:].replace("finish()", "")
+    extras = {"personagens50.py": (video / "personagens50.py").read_text(encoding="utf-8")}
+    previa = kit.previa_build(cab, cod, extras)
+    tipos = ["capa"] + ["narracao"] * 24 + ["tela_final"] * 3 + ["loop"]
+    cortes = [Corte(k, c["inicio"], c["inicio"] + c["d"], "", tipos[k]) for k, c in enumerate(previa["cenas"])]
+    assert len(cortes) == 29 and conferir_cenas(cortes, previa) == []
+    estragado = kit.previa_build(cab, cod.replace('cst("st8", f\'{OR("SEGREDO!")}\', TOP, 150)',
+                                                  'cst("st8", f\'{OR("SEGREDO!")}\', 1000, 150)'), extras)
+    problemas = conferir_cenas(cortes, estragado)
+    assert [p["cena"] for p in problemas] == [8] and "faixa da legenda" in problemas[0]["problema"]

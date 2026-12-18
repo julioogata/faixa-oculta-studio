@@ -252,7 +252,7 @@ def entregar_desenho(config: Config, projeto_id: str, etapa: str, resposta: str 
         r = _pers(config, p, ClienteGravado([texto]), numero=numero, conferir_visual=False, limite=1)
         origem, imagem, tam = pasta / "ficha.svg", pasta / "ficha.png", (None, None)
     else:
-        texto = _resposta_valida(resposta, ("codigo",))
+        texto = _resposta_valida(resposta, ("cenas",))
         r = _cenas(config, p, ClienteGravado([texto]), conferir_visual=False, limite=1)
         origem, imagem = pasta / "folha.html", pasta / "folha.png"
         medida = pasta / "folha.json"
@@ -269,6 +269,9 @@ def entregar_desenho(config: Config, projeto_id: str, etapa: str, resposta: str 
         if tentativa >= limite:
             o_que_fazer = (f"Foram {tentativa} tentativas (limite {limite}). Pare e mostre os problemas ao Julio; "
                            "ele decide se aceita assim ou se você tenta de novo.")
+        elif etapa == "cenas" and getattr(r, "refazer", None):
+            o_que_fazer = (f"Refaça só as cenas {r.refazer} (instruções em 'instrucoes', também em cenas/pedido.md) e "
+                           "chame entregar_cenas com só essas cenas; as outras já passaram e ficam como estão.")
         else:
             o_que_fazer = "Corrija os problemas e chame entregar_" + etapa + " de novo com a resposta inteira."
     else:
@@ -283,6 +286,8 @@ def entregar_desenho(config: Config, projeto_id: str, etapa: str, resposta: str 
         "limite": limite,
         "problemas": r.problemas,
         "o_que_fazer": o_que_fazer,
+        **({"instrucoes": (pasta / "pedido.md").read_text(encoding="utf-8")}
+           if etapa == "cenas" and r.problemas and getattr(r, "refazer", None) and (pasta / "pedido.md").exists() else {}),
         "imagem": png,
         "arquivos": {Path(a).name: str(p.pasta / a) for a in e.arquivos},
     }

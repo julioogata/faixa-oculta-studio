@@ -95,6 +95,69 @@ def _qlmanage(origem: Path, destino: Path, largura: int, altura: int) -> bool:
 MOTORES = (_playwright_python, _playwright_node, _chrome_cli, _qlmanage)
 
 
+# ---------- rodar uma página e ler o resultado (medição de layout) ----------
+# A página escreve o resultado (texto/JSON) em <pre id="fos-saida"> e põe window.__fos_ok = true.
+
+def _ler_playwright_python(pagina: Path, largura: int, altura: int) -> str | None:
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return None
+    with sync_playwright() as p:
+        nav = p.chromium.launch()
+        pag = nav.new_page(viewport={"width": largura, "height": altura})
+        pag.goto(pagina.resolve().as_uri())
+        pag.wait_for_function("window.__fos_ok === true", timeout=30000)
+        texto = pag.inner_text("#fos-saida")
+        nav.close()
+    return texto
+
+
+_JS_LER = """const { chromium } = require('playwright');
+(async () => { const b = await chromium.launch(); const p = await b.newPage({viewport:{width:%d,height:%d}});
+await p.goto(process.argv[2]); await p.waitForFunction('window.__fos_ok === true', null, {timeout: 30000});
+process.stdout.write(await p.innerText('#fos-saida')); await b.close(); })();"""
+
+
+def _ler_playwright_node(pagina: Path, largura: int, altura: int) -> str | None:
+    node = shutil.which("node")
+    if not node:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        script = Path(tmp) / "ler.js"
+        script.write_text(_JS_LER % (largura, altura), encoding="utf-8")
+        raiz_global = subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip() if shutil.which("npm") else ""
+        r = subprocess.run([node, str(script), pagina.resolve().as_uri()], capture_output=True, text=True,
+                           env={**os.environ, "NODE_PATH": raiz_global}, timeout=120)
+        return r.stdout if r.returncode == 0 and r.stdout.strip() else None
+
+
+def _ler_chrome_cli(pagina: Path, largura: int, altura: int) -> str | None:
+    import html as _html
+
+    chrome = achar_chrome()
+    if not chrome:
+        return None
+    r = subprocess.run([chrome, "--headless", "--disable-gpu", "--no-sandbox", f"--window-size={largura},{altura}",
+                        "--virtual-time-budget=10000", "--dump-dom", pagina.resolve().as_uri()],
+                       capture_output=True, text=True, timeout=120)
+    m = re.search(r'<pre id="fos-saida"[^>]*>(.*?)</pre>', r.stdout, re.S)
+    return _html.unescape(m.group(1)) if r.returncode == 0 and m and m.group(1).strip() else None
+
+
+def ler_pagina(pagina: Path, largura: int = 720, altura: int = 1280) -> str:
+    """Abre a página num navegador sem janela, espera o script dela terminar e devolve o texto de #fos-saida."""
+    for motor in (_ler_playwright_python, _ler_playwright_node, _ler_chrome_cli):
+        try:
+            texto = motor(pagina, largura, altura)
+        except Exception:  # noqa: BLE001 - motor quebrado: tenta o próximo
+            continue
+        if texto:
+            return texto
+    raise ErroRasterizar("Não consegui abrir a página para medir as cenas.",
+                         "Isso usa o mesmo navegador da conferência; rode 'fos diagnostico'.")
+
+
 def tamanho_svg(svg: str) -> tuple[int, int] | None:
     m = re.search(r'<svg[^>]*\swidth="(\d+)"[^>]*\sheight="(\d+)"', svg)
     return (int(m.group(1)), int(m.group(2))) if m else None

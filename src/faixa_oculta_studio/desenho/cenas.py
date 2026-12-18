@@ -66,13 +66,13 @@ Expressão planejada por cena (rosto aprovado na ficha):
 ESQUEMA_CENAS: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "codigo": {"type": "string"},
+        "comum": {"type": "string"},
         "cenas": {
             "type": "array",
             "items": {
                 "type": "object",
                 "properties": {"indice": {"type": "integer"}, "resumo": {"type": "string"},
-                               "objeto_central": {"type": "boolean"},
+                               "objeto_central": {"type": "boolean"}, "codigo": {"type": "string"},
                                "personagens": {
                                    "type": "array",
                                    "items": {
@@ -87,13 +87,13 @@ ESQUEMA_CENAS: dict[str, Any] = {
                                        "additionalProperties": False,
                                    },
                                }},
-                "required": ["indice", "resumo", "objeto_central", "personagens"],
+                "required": ["indice", "resumo", "objeto_central", "personagens", "codigo"],
                 "additionalProperties": False,
             },
         },
         "observacoes": {"type": "string"},
     },
-    "required": ["codigo", "cenas", "observacoes"],
+    "required": ["comum", "cenas", "observacoes"],
     "additionalProperties": False,
 }
 
@@ -136,6 +136,7 @@ class ResultadoCenas:
     observacoes: str = ""
     resumos: list[dict[str, Any]] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    refazer: list[int] = field(default_factory=list)  # cenas que ainda precisam ser refeitas
 
 
 def montar_cortes(sincronia: dict[str, Any], palavras: list[dict[str, Any]], textos_tela_final: list[str]) -> list[Corte]:
@@ -171,7 +172,8 @@ def cabecalho_build(titulo: str, numero: int, cortes: list[Corte], audio_s: floa
 
 
 def _pedido_cenas(kit: Kit, projeto: Projeto, numero: int, cortes: list[Corte], cabecalho: str,
-                  personagens: dict[str, Any], codigo_personagens: str, correcao: str = "") -> Pedido:
+                  personagens: dict[str, Any], codigo_personagens: str, correcao: str = "",
+                  refazer: dict[int, list[str]] | None = None, estado: dict[str, Any] | None = None) -> Pedido:
     r = projeto.roteiro()
     a = r.parte_a
     linhas = [f"Vídeo #{numero}: {r.titulo}", "",
@@ -185,14 +187,26 @@ def _pedido_cenas(kit: Kit, projeto: Projeto, numero: int, cortes: list[Corte], 
         rot = {"capa": "CAPA", "loop": "LOOP (volta à capa)", "tela_final": "TELA FINAL, só texto na tela"}.get(c.tipo, "")
         linhas.append(f"{c.indice}. {c.inicio_s:.2f}–{c.fim_s:.2f}s {rot} «{c.texto}»".replace("  ", " "))
     linhas += ["", "O build.py começa com este cabeçalho (já pronto, não repita):", "```python", cabecalho, "```",
-               "Em 'codigo' escreva o resto do build.py (capa, título, cenas e loop), sem finish(). "
-               "Em 'cenas', um resumo de cada corte e se o objeto central aparece."]
-    if correcao:
-        linhas += ["", "A versão anterior teve estes problemas. Corrija todos e devolva o código inteiro de novo:", correcao]
+               "Em 'comum' vão as funções e atalhos que mais de uma cena usa (arte da capa, título, NOME...). "
+               "Em 'cenas', para cada corte: o resumo, se o objeto central aparece, o plano de personagens e em 'codigo' "
+               "só o add(i, ...) daquela cena (e algum def só dela). Sem finish()."]
+    if refazer:
+        linhas = [f"Vídeo #{numero}: {r.titulo}. REFAZER SÓ AS CENAS {', '.join(map(str, sorted(refazer)))}; as outras "
+                  "já passaram e ficam como estão.", "", "Código comum atual (já carregado):", "```python",
+                  (estado or {}).get("comum", ""), "```"]
+        for i in sorted(refazer):
+            c = cortes[i]
+            linhas += ["", f"Cena {i} ({c.tipo}) {c.inicio_s:.2f}–{c.fim_s:.2f}s «{c.texto}»", "Código atual:", "```python",
+                       (estado or {}).get("blocos", {}).get(str(i), ""), "```", "Problemas:"]
+            linhas += [f"- {x}" for x in refazer[i]]
+        linhas += ["", "Devolva em 'cenas' só essas cenas, cada uma com plano de personagens e 'codigo' novo. "
+                   "Deixe 'comum' vazio para manter o atual (se mudar, mande o comum inteiro e confira as outras cenas)."]
+    elif correcao:
+        linhas += ["", "A versão anterior teve estes problemas. Corrija todos e devolva tudo de novo:", correcao]
     fixo = [REGRAS_CENAS, "CATÁLOGO DO KIT (uma linha por peça):\n\n" + kit.catalogo(),
             "MODELO DO build.py:\n\n```python\n" + kit.modelo_build() + "\n```",
             "EXEMPLO (build.py do vídeo mais recente):\n\n```python\n" + kit.exemplo_build() + "\n```"]
-    if codigo_personagens:
+    if codigo_personagens and not refazer:
         linhas += ["", f"Código dos personagens novos (personagens{numero}.py, já carregado):", "```python", codigo_personagens, "```"]
     return Pedido(fixo=fixo, mensagem="\n".join(linhas), esquema=ESQUEMA_CENAS, esforco="high", max_tokens=96000)
 
@@ -358,35 +372,98 @@ def pedido_cenas(config: Config, projeto: Projeto, kit: Kit | None = None) -> Pe
     return _pedido_cenas(kit, projeto, c.numero, c.cortes, c.cabecalho, c.personagens, c.codigo_personagens)
 
 
+def ler_resposta(dados: dict[str, Any], anterior: dict[str, Any] | None, n_cortes: int) -> dict[str, Any]:
+    """Junta a resposta da IA com o que já existia: resposta parcial (só algumas cenas) mantém as outras."""
+    cenas = dados.get("cenas", [])
+    if "codigo" in dados and not any(c.get("codigo") for c in cenas):  # formato antigo: um código só
+        return {"comum": dados["codigo"], "blocos": {}, "plano": {str(c["indice"]): c for c in cenas}, "refeitas": {}}
+    blocos = {str(int(c["indice"])): c.get("codigo", "") for c in cenas}
+    plano = {str(int(c["indice"])): {k: v for k, v in c.items() if k != "codigo"} for c in cenas}
+    if anterior and anterior.get("blocos") and len(blocos) < n_cortes:
+        refeitas = dict(anterior.get("refeitas", {}))
+        for k in blocos:
+            refeitas[k] = refeitas.get(k, 0) + 1
+        return {"comum": dados.get("comum") or anterior["comum"], "blocos": {**anterior["blocos"], **blocos},
+                "plano": {**anterior.get("plano", {}), **plano}, "refeitas": refeitas}
+    return {"comum": dados.get("comum", ""), "blocos": blocos, "plano": plano, "refeitas": {}}
+
+
+def montar_codigo(estado: dict[str, Any], linhas_cabecalho: int) -> tuple[str, list[tuple[int, int, int]]]:
+    """Código do build (comum + cenas em ordem) e o trecho de linhas de cada cena: [(cena, primeira, última)]."""
+    partes, trechos = [estado["comum"].rstrip() + "\n"], []
+    linha = linhas_cabecalho + partes[0].count("\n") + 1
+    for k in sorted(estado["blocos"], key=int):
+        bloco = "\n" + estado["blocos"][k].strip() + "\n"
+        trechos.append((int(k), linha, linha + bloco.count("\n")))
+        linha += bloco.count("\n")
+        partes.append(bloco)
+    return "".join(partes), trechos
+
+
+def _cena_da_linha(erro: str, trechos: list[tuple[int, int, int]]) -> int:
+    m = re.search(r"linha (\d+) do build", erro)
+    if m:
+        n = int(m.group(1))
+        for cena, a, b in trechos:
+            if a <= n <= b:
+                return cena
+    return -1
+
+
 def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit | None = None,
-                conferir_visual: bool = True, limite: int | None = None) -> ResultadoCenas:
+                conferir_visual: bool = True, limite: int | None = None, medir_layout: bool = True) -> ResultadoCenas:
+    """Gera as cenas e confere cena a cena; quando só algumas falham, pede de novo só essas."""
+    from .medir import conferir_cenas
+
     kit = kit or Kit(config.pastas.kit)
     ctx = preparar_cenas(config, projeto, kit)
     pasta, cortes, numero, cabecalho, ficha, extras = ctx.pasta, ctx.cortes, ctx.numero, ctx.cabecalho, ctx.ficha, ctx.extras
     pers, codigo_pers = ctx.personagens, ctx.codigo_personagens
-    limite = limite or max(1, config.geracao.max_regeracoes_por_cena)
+    limite = limite or max(1, config.geracao.max_regeracoes_por_cena) + 1
+    por_cena = max(1, config.geracao.max_regeracoes_por_cena)
+    arq_estado = pasta / "estado.json"
+    estado = json.loads(arq_estado.read_text(encoding="utf-8")) if arq_estado.exists() else None
     gasto_inicial = cliente.gasto_usd
-    correcao, problemas, aprovado, obs, resumos, avisos = "", [], False, "", [], []
+    correcao, problemas, aprovado, obs, avisos = "", [], False, "", []
+    refazer: dict[int, list[str]] = {}
+    proximo: Pedido | None = None
     tentativa = 0
+    aprovados = {x["funcao"] for x in pers.get("personagens", [])}
     for tentativa in range(1, limite + 1):
-        projeto.log.info("cenas", f"Pedindo as {len(cortes)} cenas à IA (tentativa {tentativa} de {limite}).")
-        pedido = _pedido_cenas(kit, projeto, numero, cortes, cabecalho, pers, codigo_pers, correcao)
-        dados = cliente.pedir(pedido, usar_cache=not correcao).json()
-        codigo, obs, resumos = dados["codigo"], dados.get("observacoes", ""), dados.get("cenas", [])
+        alvo = f"as cenas {sorted(refazer)}" if refazer else f"as {len(cortes)} cenas"
+        projeto.log.info("cenas", f"Pedindo {alvo} à IA (tentativa {tentativa} de {limite}).")
+        pedido = _pedido_cenas(kit, projeto, numero, cortes, cabecalho, pers, codigo_pers, correcao, refazer or None, estado)
+        dados = cliente.pedir(pedido, usar_cache=not (correcao or refazer)).json()
+        estado = ler_resposta(dados, estado if refazer or (estado and len(dados.get("cenas", [])) < len(cortes)) else None,
+                              len(cortes))
+        obs = dados.get("observacoes", "") or obs
+        codigo, trechos = montar_codigo(estado, cabecalho.count("\n"))
+        arq_estado.write_text(json.dumps(estado, ensure_ascii=False, indent=1), encoding="utf-8")
         (pasta / "build.py").write_text(cabecalho + codigo.rstrip() + "\n\nfinish()\n", encoding="utf-8")
+        resumos = [estado["plano"][k] for k in sorted(estado["plano"], key=int)]
         problemas = [{"cena": -1, "problema": p} for p in conferir_codigo(codigo)]
         if "finish(" in codigo:
             problemas.append({"cena": -1, "problema": "não chame finish(); o Studio chama no fim"})
+        for cena, _, _ in trechos:
+            if not re.search(rf"\badd\(\s*{cena}\s*,", estado["blocos"][str(cena)]):
+                problemas.append({"cena": cena, "problema": f"o código da cena {cena} não tem add({cena}, ...)"})
         previa: dict[str, Any] = {"cenas": []}
         if not problemas:
             try:
                 previa = kit.previa_build(cabecalho, codigo, extras)
             except ErroDesenho as e:
                 previa = {"erro": e.mensagem, "cenas": []}
-            problemas = _problemas_estrutura(cortes, previa)
-            if not problemas:
-                aprovados = {x["funcao"] for x in pers.get("personagens", [])}
-                problemas, avisos = conferir_expressoes(cortes, resumos, previa, aprovados)
+            if previa.get("erro"):
+                problemas = [{"cena": _cena_da_linha(previa["erro"], trechos), "problema": f"o build não rodou: {previa['erro']}"}]
+            else:
+                problemas = _problemas_estrutura(cortes, previa)
+        if not problemas:
+            problemas, avisos = conferir_expressoes(cortes, resumos, previa, aprovados)
+        if not problemas and medir_layout:
+            try:
+                problemas = conferir_cenas(cortes, previa)
+            except ErroRasterizar as e:
+                projeto.log.aviso("cenas", f"Sem medição automática do layout: {e.mensagem}")
         if previa.get("cenas"):
             pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa.get("css", ""), plano=resumos)
             (pasta / "folha.html").write_text(pagina, encoding="utf-8")
@@ -401,16 +478,34 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
             except ErroRasterizar as e:
                 projeto.log.aviso("cenas", f"Sem conferência automática: {e.mensagem}")
                 problemas, aprovado = [], False
+        if not problemas or aprovado:
+            refazer = {}
+            break
+        por_cena_ok = estado["blocos"] and all(p["cena"] >= 0 for p in problemas)
+        if por_cena_ok:
+            refazer = {}
+            for p in problemas:
+                refazer.setdefault(int(p["cena"]), []).append(p["problema"])
+            esgotadas = [i for i in refazer if estado["refeitas"].get(str(i), 0) >= por_cena]
+            if esgotadas:
+                projeto.log.aviso("cenas", f"Cenas {esgotadas} já foram refeitas {por_cena} vezes; paro para o Julio decidir.")
                 break
-        elif not problemas:
-            break
-        if aprovado:
-            break
-        correcao = "\n".join(f"- cena {p['cena']}: {p['problema']}" if p["cena"] >= 0 else f"- {p['problema']}" for p in problemas)
-        projeto.log.aviso("cenas", f"Tentativa {tentativa}: {len(problemas)} problema(s). " + correcao.replace("\n", " "))
+            correcao = ""
+        else:
+            refazer = {}
+            correcao = "\n".join(f"- cena {p['cena']}: {p['problema']}" if p["cena"] >= 0 else f"- {p['problema']}" for p in problemas)
+        projeto.log.aviso("cenas", f"Tentativa {tentativa}: {len(problemas)} problema(s). "
+                          + " ".join(f"[{p['cena']}] {p['problema']}" for p in problemas))
+        proximo = _pedido_cenas(kit, projeto, numero, cortes, cabecalho, pers, codigo_pers, correcao, refazer or None, estado)
     custo = round(cliente.gasto_usd - gasto_inicial, 4)
+    resumos = [estado["plano"][k] for k in sorted(estado["plano"], key=int)] if estado else []
     r = ResultadoCenas(cortes=cortes, tentativas=tentativa, aprovado_pela_conferencia=aprovado, problemas=problemas,
-                       custo_usd=custo, observacoes=obs, resumos=resumos, avisos=avisos)
+                       custo_usd=custo, observacoes=obs, resumos=resumos, avisos=avisos,
+                       refazer=sorted(refazer) if problemas else [])
+    if problemas and proximo is not None:
+        from ..servico import _pedido_em_texto
+
+        (pasta / "pedido.md").write_text(_pedido_em_texto(proximo), encoding="utf-8")
     (pasta / "expressoes.json").write_text(json.dumps(
         [{"indice": c.get("indice"), "personagens": c.get("personagens", [])} for c in resumos], ensure_ascii=False, indent=1),
         encoding="utf-8")
@@ -419,10 +514,11 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
     arquivos = [f"cenas/{n}" for n in ("folha.png", "folha.html", "build.py", "cenas.json", "expressoes.json")
                 if (pasta / n).exists()]
     if problemas:
-        projeto.marcar("cenas", "parada", f"Parei depois de {tentativa} tentativa(s): {len(problemas)} problema(s) nas cenas. "
-                       "Você decide.", arquivos)
+        quais = f" Refazer só as cenas {r.refazer}." if r.refazer else ""
+        projeto.marcar("cenas", "parada", f"Parei depois de {tentativa} tentativa(s): {len(problemas)} problema(s) nas cenas."
+                       f"{quais} Você decide.", arquivos)
     else:
-        msg = "Cenas prontas e conferidas pela IA." if aprovado else "Cenas prontas (sem conferência automática)."
+        msg = "Cenas prontas e conferidas pela IA." if aprovado else "Cenas prontas e conferidas cena a cena."
         projeto.marcar("cenas", "pronta", f"{msg} {len(cortes)} cortes. Olhe a folha.png e aprove.", arquivos)
         if projeto.estado.aprovar_tudo and aprovado:
             projeto.aprovar("cenas", por="aprovar tudo")

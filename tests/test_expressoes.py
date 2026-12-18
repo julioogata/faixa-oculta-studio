@@ -43,7 +43,7 @@ def test_expressoes_da_peca_iguais_as_da_ficha():
 def test_plano_cumprido_passa_e_vai_para_a_folha(com_narracao):  # noqa: F811
     cfg, p, kit = com_narracao
     _preparar(p)
-    res = gerar_cenas(cfg, p, ClienteGravado([_resp(_codigo())]), kit=kit, conferir_visual=False)
+    res = gerar_cenas(cfg, p, ClienteGravado([_resp(_codigo())]), kit=kit, conferir_visual=False, medir_layout=False)
     assert res.problemas == [] and res.tentativas == 1
     plano = json.loads((p.pasta / "cenas" / "expressoes.json").read_text())
     assert [c["personagens"][0]["expressao"] for c in plano] == EXPR
@@ -58,7 +58,7 @@ def test_cena_fora_do_plano_volta_para_corrigir(com_narracao):  # noqa: F811
     _preparar(p)
     errado = _codigo(expr=["surpresa", "neutra", "preocupada", "neutra", "alegre"])  # cena 1 desenhou neutra
     cli = ClienteGravado([_resp(errado), _resp(_codigo())])
-    res = gerar_cenas(cfg, p, cli, kit=kit, conferir_visual=False)
+    res = gerar_cenas(cfg, p, cli, kit=kit, conferir_visual=False, medir_layout=False)
     assert res.tentativas == 2 and res.problemas == []
     assert "cena 1: b1: o plano pede belchior51 alegre tres_quartos, a cena desenhou belchior51 neutra" in cli.pedidos[1].mensagem
 
@@ -67,8 +67,8 @@ def test_sem_variacao_e_personagem_nao_aprovado(com_narracao):  # noqa: F811
     cfg, p, kit = com_narracao
     _preparar(p)
     igual = ["neutra"] * 5
-    cli = ClienteGravado([_resp(_codigo(expr=igual), expr=igual)] * 3)
-    res = gerar_cenas(cfg, p, cli, kit=kit, conferir_visual=False)
+    cli = ClienteGravado([_resp(_codigo(expr=igual), expr=igual)] * 5)
+    res = gerar_cenas(cfg, p, cli, kit=kit, conferir_visual=False, medir_layout=False)
     assert any("mesma expressão" in x["problema"] for x in res.problemas)
     assert p.estado.etapas["cenas"].situacao == "parada"
 
