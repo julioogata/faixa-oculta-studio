@@ -360,15 +360,22 @@ def preparar_cenas(config: Config, projeto: Projeto, kit: Kit) -> ContextoCenas:
     numero = int(pers.get("numero") or kit.ultimo_numero() + 1)
     arq_pers = pers.get("arquivo_codigo") or ""
     codigo_pers = (projeto.pasta / "personagens" / arq_pers).read_text(encoding="utf-8") if arq_pers else ""
+    extras = {a.name: a.read_text(encoding="utf-8") for a in sorted((projeto.pasta / "personagens").glob("personagens*.py"))}
     return ContextoCenas(pasta=pasta, cortes=cortes, numero=numero, personagens=pers, codigo_personagens=codigo_pers,
-                         extras={arq_pers: codigo_pers} if arq_pers else None,
+                         extras=extras or None,
                          cabecalho=cabecalho_build(roteiro.titulo, numero, cortes, float(sinc["audio_s"])),
                          ficha=projeto.pasta / "personagens" / "ficha.png")
 
 
 def pedido_cenas(config: Config, projeto: Projeto, kit: Kit | None = None) -> Pedido:
     kit = kit or Kit(config.pastas.kit)
+    from ..cache import cenas_reaproveitaveis
+
     c = preparar_cenas(config, projeto, kit)
+    reuso, refazer = cenas_reaproveitaveis(c.pasta, c.cortes)
+    if reuso is not None and refazer:  # só as cenas cuja fala mudou
+        return _pedido_cenas(kit, projeto, c.numero, c.cortes, c.cabecalho, c.personagens, c.codigo_personagens,
+                             refazer=refazer, estado=reuso)
     return _pedido_cenas(kit, projeto, c.numero, c.cortes, c.cabecalho, c.personagens, c.codigo_personagens)
 
 
@@ -421,22 +428,35 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
     pers, codigo_pers = ctx.personagens, ctx.codigo_personagens
     limite = limite or max(1, config.geracao.max_regeracoes_por_cena) + 1
     por_cena = max(1, config.geracao.max_regeracoes_por_cena)
+    from ..cache import cenas_reaproveitaveis
+
     arq_estado = pasta / "estado.json"
     estado = json.loads(arq_estado.read_text(encoding="utf-8")) if arq_estado.exists() else None
+    reuso, refazer_inicial = cenas_reaproveitaveis(pasta, cortes)
+    if reuso is not None:
+        estado = reuso
+        projeto.log.info("cenas", f"Reaproveitando {len(cortes) - len(refazer_inicial)} cena(s) já aprovada(s)"
+                         + (f"; refazer só {sorted(refazer_inicial)}." if refazer_inicial else "."))
     gasto_inicial = cliente.gasto_usd
     correcao, problemas, aprovado, obs, avisos = "", [], False, "", []
-    refazer: dict[int, list[str]] = {}
+    refazer: dict[int, list[str]] = dict(refazer_inicial)
+    pular_ia = reuso is not None and not refazer_inicial  # tudo aprovado: só confere de novo, sem IA
     proximo: Pedido | None = None
     tentativa = 0
     aprovados = {x["funcao"] for x in pers.get("personagens", [])}
     for tentativa in range(1, limite + 1):
-        alvo = f"as cenas {sorted(refazer)}" if refazer else f"as {len(cortes)} cenas"
-        projeto.log.info("cenas", f"Pedindo {alvo} à IA (tentativa {tentativa} de {limite}).")
-        pedido = _pedido_cenas(kit, projeto, numero, cortes, cabecalho, pers, codigo_pers, correcao, refazer or None, estado)
-        dados = cliente.pedir(pedido, usar_cache=not (correcao or refazer)).json()
-        estado = ler_resposta(dados, estado if refazer or (estado and len(dados.get("cenas", [])) < len(cortes)) else None,
-                              len(cortes))
-        obs = dados.get("observacoes", "") or obs
+        ja_aprovadas = pular_ia
+        if pular_ia:
+            pular_ia = False
+            projeto.log.info("cenas", "Todas as cenas vêm do cache de aprovadas; só confiro de novo, sem IA.")
+        else:
+            alvo = f"as cenas {sorted(refazer)}" if refazer else f"as {len(cortes)} cenas"
+            projeto.log.info("cenas", f"Pedindo {alvo} à IA (tentativa {tentativa} de {limite}).")
+            pedido = _pedido_cenas(kit, projeto, numero, cortes, cabecalho, pers, codigo_pers, correcao, refazer or None, estado)
+            dados = cliente.pedir(pedido, usar_cache=not (correcao or refazer)).json()
+            estado = ler_resposta(dados, estado if refazer or (estado and len(dados.get("cenas", [])) < len(cortes)) else None,
+                                  len(cortes))
+            obs = dados.get("observacoes", "") or obs
         codigo, trechos = montar_codigo(estado, cabecalho.count("\n"))
         arq_estado.write_text(json.dumps(estado, ensure_ascii=False, indent=1), encoding="utf-8")
         (pasta / "build.py").write_text(cabecalho + codigo.rstrip() + "\n\nfinish()\n", encoding="utf-8")
@@ -468,7 +488,9 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
             pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa.get("css", ""), plano=resumos)
             (pasta / "folha.html").write_text(pagina, encoding="utf-8")
             (pasta / "folha.json").write_text(json.dumps([larg, alt]), encoding="utf-8")
-        if not problemas and conferir_visual:
+        if not problemas and ja_aprovadas:
+            aprovado = True
+        elif not problemas and conferir_visual:
             try:
                 png = para_png(pasta / "folha.html", pasta / "folha.png", larg, alt)
                 conf = cliente.pedir(_pedido_conferencia(projeto, cortes, png, ficha if ficha.exists() else None)).json()

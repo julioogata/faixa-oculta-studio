@@ -76,7 +76,14 @@ def aprovar_etapa(config: Config, projeto_id: str, etapa: str, excecoes: list[st
         p.log.info("projeto", f"{por} ligou 'aprovar tudo' neste projeto.")
         return {"projeto": p.id, "situacao": "aprovar_tudo_ligado", "etapa_atual": p.estado.etapa_atual()}
     p.aprovar(etapa, por=por, excecoes=excecoes, motivo=motivo)
-    return {"projeto": p.id, "situacao": "aprovada", "etapa": etapa, "etapa_atual": p.estado.etapa_atual()}
+    from . import cache
+
+    extra: dict[str, Any] = {}
+    if etapa == "personagens":
+        extra["guardados_no_cache"] = cache.guardar_personagens(config, p)
+    elif etapa == "cenas":
+        extra["cenas_guardadas"] = cache.guardar_cenas(p)
+    return {"projeto": p.id, "situacao": "aprovada", "etapa": etapa, "etapa_atual": p.estado.etapa_atual(), **extra}
 
 
 def status_do_projeto(config: Config, projeto_id: str) -> dict[str, Any]:
@@ -323,10 +330,19 @@ def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_v
     from .desenho.cenas import gerar_cenas as _gerar
     from .ia import criar_cliente
 
-    if cliente is None and config.geracao.provedor_desenho != "api":
-        return pedido_de_desenho(config, projeto_id, "cenas")
+    from .cache import cenas_reaproveitaveis
+    from .desenho.cenas import preparar_cenas
+    from .desenho.kit import Kit
+    from .ia import ClienteGravado
+
     p = Projeto.abrir(config, projeto_id)
     p.pode_comecar("cenas")
+    ctx = preparar_cenas(config, p, Kit(config.pastas.kit))
+    reuso, refazer = cenas_reaproveitaveis(ctx.pasta, ctx.cortes)
+    if reuso is not None and not refazer:  # tudo já aprovado: confere de novo sem pedir desenho
+        cliente = ClienteGravado([])
+    elif cliente is None and config.geracao.provedor_desenho != "api":
+        return pedido_de_desenho(config, projeto_id, "cenas")
     cliente = cliente or criar_cliente(config, p.pasta / "cache" / "ia")
     r = _gerar(config, p, cliente, conferir_visual=conferir_visual)
     e = p.estado.etapas["cenas"]

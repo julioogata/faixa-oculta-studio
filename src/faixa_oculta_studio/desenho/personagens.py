@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .. import cache
 from ..config import Config
 from ..ia import ClienteBase, Pedido
 from ..projeto import Projeto
@@ -140,7 +141,8 @@ class ResultadoPersonagens:
     numero: int = 0
 
 
-def _pedido_desenho(kit: Kit, projeto: Projeto, numero: int, correcao: str = "") -> Pedido:
+def _pedido_desenho(kit: Kit, projeto: Projeto, numero: int, correcao: str = "",
+                    aprovados_cache: dict[str, Any] | None = None) -> Pedido:
     r = projeto.roteiro()
     a = r.parte_a
     linhas = [f"Vídeo #{numero}: {r.titulo}", f"Sufixo dos nomes novos: {numero}", "", "Personagens do roteiro:"]
@@ -154,6 +156,10 @@ def _pedido_desenho(kit: Kit, projeto: Projeto, numero: int, correcao: str = "")
                "Em 'codigo' vai o arquivo inteiro (vazio se todos forem reaproveitados)."]
     if correcao:
         linhas += ["", "A versão anterior teve estes problemas. Corrija todos e devolva o arquivo inteiro de novo:", correcao]
+    if aprovados_cache:
+        linhas += ["", "Personagens já aprovados pelo Julio em vídeos anteriores (se for a mesma pessoa e fase, reuse a "
+                   "função com reusado=true, sem código novo):"]
+        linhas += [f"- {d['nome']}: {d['funcao']}() — {'; '.join(d.get('tracos', []))}" for d in aprovados_cache.values()]
     fixo = [REGRAS, "CATÁLOGO DO KIT (uma linha por peça):\n\n" + kit.catalogo(),
             "EXEMPLO (arquivo de personagens mais recente do kit):\n\n```python\n" + kit.exemplo_personagens() + "\n```"]
     return Pedido(fixo=fixo, mensagem="\n".join(linhas), esquema=ESQUEMA_PERSONAGENS, esforco="high")
@@ -240,8 +246,12 @@ def _pedido_conferencia(projeto: Projeto, fichas: list[FichaPersonagem], imagem:
 def pedido_personagens(config: Config, projeto: Projeto, kit: Kit | None = None, numero: int | None = None) -> tuple[Pedido, int]:
     """O pedido para quem for desenhar (a API ou o Claude da assinatura pelo MCP) e o número do vídeo."""
     kit = kit or Kit(config.pastas.kit)
-    numero = numero or kit.ultimo_numero() + 1
-    return _pedido_desenho(kit, projeto, numero), numero
+    numero = numero or proximo_numero(config, kit)
+    return _pedido_desenho(kit, projeto, numero, aprovados_cache=cache.indice_personagens(config)), numero
+
+
+def proximo_numero(config: Config, kit: Kit) -> int:
+    return max(kit.ultimo_numero(), cache.ultimo_numero(config)) + 1
 
 
 def gerar_personagens(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit | None = None,
@@ -249,11 +259,14 @@ def gerar_personagens(config: Config, projeto: Projeto, cliente: ClienteBase, ki
                       limite: int | None = None) -> ResultadoPersonagens:
     projeto.pode_comecar("personagens")
     kit = kit or Kit(config.pastas.kit)
-    numero = numero or kit.ultimo_numero() + 1
+    numero = numero or proximo_numero(config, kit)
     pasta = projeto.pasta / "personagens"
     pasta.mkdir(exist_ok=True)
     limite = limite or max(1, config.geracao.max_regeracoes_por_cena)
-    existentes = kit.funcoes_existentes()
+    do_cache = cache.funcoes_aprovadas(config)
+    arquivos_cache = cache.arquivos_personagens(config)
+    existentes = kit.funcoes_existentes() | set(do_cache)
+    aprovados_cache = cache.indice_personagens(config)
     gasto_inicial = cliente.gasto_usd
     correcao, problemas, aprovado = "", [], False
     fichas: list[FichaPersonagem] = []
@@ -261,7 +274,7 @@ def gerar_personagens(config: Config, projeto: Projeto, cliente: ClienteBase, ki
     tentativa = 0
     for tentativa in range(1, limite + 1):
         projeto.log.info("personagens", f"Pedindo os personagens à IA (tentativa {tentativa} de {limite}).")
-        dados = cliente.pedir(_pedido_desenho(kit, projeto, numero, correcao), usar_cache=not correcao).json()
+        dados = cliente.pedir(_pedido_desenho(kit, projeto, numero, correcao, aprovados_cache), usar_cache=not correcao).json()
         fichas = [FichaPersonagem(nome=p["nome"], funcao=p["funcao"], reusado=bool(p["reusado"]), tracos=list(p["tracos"]),
                                   referencias=list(p.get("referencias", [])))
                   for p in dados["personagens"]]
@@ -270,7 +283,11 @@ def gerar_personagens(config: Config, projeto: Projeto, cliente: ClienteBase, ki
         desenhos: dict[str, str] = {}
         if not problemas:
             try:
-                desenhos = kit.desenhar(_chamadas_ficha(fichas), {nome_arq: codigo} if codigo.strip() else None)
+                usados = {do_cache[f.funcao]: arquivos_cache[do_cache[f.funcao]] for f in fichas
+                          if f.reusado and f.funcao in do_cache and do_cache[f.funcao] in arquivos_cache}
+                for nome_c, cod_c in usados.items():  # personagem aprovado antes: o arquivo vem junto com o projeto
+                    (pasta / nome_c).write_text(cod_c, encoding="utf-8")
+                desenhos = kit.desenhar(_chamadas_ficha(fichas), {**usados, **({nome_arq: codigo} if codigo.strip() else {})})
             except ErroDesenho as e:
                 problemas = [{"personagem": "(arquivo)", "problema": e.mensagem}]
         for k, svg in desenhos.items():
