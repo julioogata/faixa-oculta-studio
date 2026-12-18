@@ -21,6 +21,10 @@ INSTRUCOES = (
     "Faixa Oculta Studio: gera vídeos da página Faixa Oculta a partir de um roteiro no formato A/B. "
     "Fluxo: enviar_roteiro -> aprovar_etapa(roteiro) -> validar_padrao -> aprovar_etapa(validacao) -> "
     "enviar_narracao -> gerar_personagens -> aprovar -> gerar_cenas -> aprovar -> montar_video -> aprovar. "
+    "Desenho pela assinatura (padrão): gerar_personagens e gerar_cenas devolvem 'instrucoes' e 'formato_da_resposta'; "
+    "VOCÊ desenha seguindo as instruções e entrega com entregar_personagens / entregar_cenas. O Studio confere o "
+    "código, desenha e devolve a imagem; olhe a imagem com atenção, corrija o que estiver errado e entregue de novo "
+    "(até o limite de tentativas). Depois mostre a imagem ao Julio. "
     "Nunca aprove uma etapa sem o OK explícito do Julio. Nunca corrija o roteiro sozinho: se a validação "
     "parar, mostre os itens ao Julio. Nada é postado automaticamente."
 )
@@ -44,6 +48,39 @@ def _indisponivel(etapa: str) -> dict[str, str]:
     return {"situacao": "indisponivel",
             "mensagem": f"A etapa '{etapa}' ainda está sendo construída no Studio.",
             "o_que_fazer": "Use o fluxo atual do kit para esta etapa por enquanto."}
+
+
+def _com_imagem(resultado: dict) -> list:
+    """Resposta + a imagem (reduzida) para o agente ver o desenho direto na conversa."""
+
+    saida: list = [resultado]
+    caminho = resultado.get("imagem") if isinstance(resultado, dict) else None
+    if caminho:
+        try:
+            from mcp.server.mcpserver import Image
+        except ImportError:  # pragma: no cover - SDK 1.x
+            from mcp.server.fastmcp import Image
+        saida.append(Image(data=_reduzir(caminho), format="png"))
+    return saida
+
+
+def _reduzir(caminho: str, largura_max: int = 1400) -> bytes:
+    """A folha de cenas pode ser grande; reduz para caber como imagem na conversa (Pillow se houver)."""
+    from pathlib import Path
+
+    dados = Path(caminho).read_bytes()
+    try:
+        import io
+
+        from PIL import Image as Pil
+    except ImportError:
+        return dados
+    im = Pil.open(io.BytesIO(dados))
+    if im.width > largura_max:
+        im = im.resize((largura_max, round(im.height * largura_max / im.width)))
+    buf = io.BytesIO()
+    im.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
 
 
 def criar_servidor() -> Any:
@@ -88,6 +125,18 @@ def criar_servidor() -> Any:
         """Gera uma cena por corte da narração (frase e respiração) com as peças do kit, monta a folha de conferência
         e confere pela imagem, refazendo até o limite. Gasta créditos da API da Anthropic; diga o custo ao Julio."""
         return servico.gerar_cenas(carregar(), projeto)
+
+    @mcp.tool()
+    def entregar_personagens(projeto: str, resposta: str) -> list:
+        """Entrega os personagens que você desenhou (JSON no formato pedido por gerar_personagens).
+        Devolve os problemas encontrados e a imagem da ficha (4 expressões e 3 poses de cada um) para você conferir."""
+        return _com_imagem(_seguro(servico.entregar_desenho)(carregar(), projeto, "personagens", resposta))
+
+    @mcp.tool()
+    def entregar_cenas(projeto: str, resposta: str) -> list:
+        """Entrega as cenas que você escreveu (JSON com o código do build.py, no formato pedido por gerar_cenas).
+        Devolve os problemas encontrados e a imagem da folha com todas as cenas para você conferir."""
+        return _com_imagem(_seguro(servico.entregar_desenho)(carregar(), projeto, "cenas", resposta))
 
     @mcp.tool()
     @_seguro

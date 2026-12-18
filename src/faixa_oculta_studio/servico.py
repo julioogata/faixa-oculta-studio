@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .config import Config
-from .erros import ErroRoteiro
+from .erros import ErroRoteiro, ErroStudio
 from .projeto import Projeto, listar
 from .roteiro.parser import eh_formato_ab, ler_roteiro_ab
 from .validacao.checklist import validar
@@ -169,12 +169,133 @@ def preparar_narracao(config: Config, projeto_id: str, arquivo_audio: str, trata
     }
 
 
+
+# ------------------------------------------------------------------ desenho (personagens e cenas)
+# Dois jeitos de desenhar, escolhidos em [geracao] provedor_desenho:
+# - "assinatura" (padrão): o Claude do plano do Julio (Claude Code/Desktop) desenha. O Studio entrega o pedido
+#   pelo MCP (gerar_personagens / gerar_cenas), recebe a resposta (entregar_personagens / entregar_cenas),
+#   confere, monta a ficha/folha e devolve a imagem para o Claude olhar. Sem custo extra.
+# - "api": o Studio chama a API da Anthropic sozinho (precisa de chave; cobra por uso).
+
+ETAPAS_DESENHO = ("personagens", "cenas")
+
+
+def _pedido_em_texto(pedido: Any) -> str:
+    return "\n\n---\n\n".join([*pedido.fixo, "PEDIDO\n\n" + pedido.mensagem])
+
+
+def pedido_de_desenho(config: Config, projeto_id: str, etapa: str) -> dict[str, Any]:
+    from .desenho.cenas import pedido_cenas
+    from .desenho.personagens import pedido_personagens
+
+    p = Projeto.abrir(config, projeto_id)
+    p.pode_comecar(etapa)
+    pasta = p.pasta / etapa
+    pasta.mkdir(exist_ok=True)
+    if etapa == "personagens":
+        pedido, numero = pedido_personagens(config, p)
+        (pasta / "numero.txt").write_text(str(numero), encoding="utf-8")
+    else:
+        pedido = pedido_cenas(config, p)
+    texto = _pedido_em_texto(pedido)
+    (pasta / "pedido.md").write_text(texto, encoding="utf-8")
+    (pasta / "formato.json").write_text(json.dumps(pedido.esquema, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {
+        "projeto": p.id,
+        "situacao": "aguardando_desenho",
+        "etapa": etapa,
+        "instrucoes": texto,
+        "formato_da_resposta": pedido.esquema,
+        "como_entregar": f"Escreva a resposta como um JSON nesse formato e chame entregar_{etapa}(projeto, resposta). "
+                         "O Studio confere, desenha e devolve a imagem para você olhar e corrigir.",
+        "arquivos": {"pedido.md": str(pasta / "pedido.md")},
+    }
+
+
+def _resposta_valida(resposta: str | dict, esquema_obrigatorio: tuple[str, ...]) -> str:
+    if isinstance(resposta, dict):
+        dados = resposta
+    else:
+        try:
+            dados = json.loads(resposta)
+        except json.JSONDecodeError as e:
+            raise ErroStudio("A resposta não é um JSON válido.", f"Corrija o JSON (erro na linha {e.lineno}) e entregue de novo.") from e
+    faltando = [k for k in esquema_obrigatorio if k not in dados]
+    if faltando:
+        raise ErroStudio(f"Faltam campos na resposta: {', '.join(faltando)}.", "Siga o formato_da_resposta do pedido.")
+    return json.dumps(dados, ensure_ascii=False)
+
+
+def _contar_tentativa(pasta: Path) -> int:
+    arq = pasta / "tentativas.txt"
+    n = int(arq.read_text() or 0) + 1 if arq.exists() else 1
+    arq.write_text(str(n), encoding="utf-8")
+    return n
+
+
+def entregar_desenho(config: Config, projeto_id: str, etapa: str, resposta: str | dict) -> dict[str, Any]:
+    """Recebe o desenho do Claude da assinatura, confere, monta a imagem e diz o que corrigir."""
+    from .desenho.cenas import gerar_cenas as _cenas
+    from .desenho.personagens import gerar_personagens as _pers
+    from .desenho.rasterizar import ErroRasterizar, para_png
+    from .ia import ClienteGravado
+
+    p = Projeto.abrir(config, projeto_id)
+    pasta = p.pasta / etapa
+    pasta.mkdir(exist_ok=True)
+    limite = max(1, config.geracao.max_regeracoes_por_cena)
+    tentativa = _contar_tentativa(pasta)
+    if etapa == "personagens":
+        texto = _resposta_valida(resposta, ("personagens", "codigo"))
+        numero_arq = pasta / "numero.txt"
+        numero = int(numero_arq.read_text()) if numero_arq.exists() else None
+        r = _pers(config, p, ClienteGravado([texto]), numero=numero, conferir_visual=False, limite=1)
+        origem, imagem, tam = pasta / "ficha.svg", pasta / "ficha.png", (None, None)
+    else:
+        texto = _resposta_valida(resposta, ("codigo",))
+        r = _cenas(config, p, ClienteGravado([texto]), conferir_visual=False, limite=1)
+        origem, imagem = pasta / "folha.html", pasta / "folha.png"
+        medida = pasta / "folha.json"
+        tam = tuple(json.loads(medida.read_text())) if medida.exists() else (None, None)
+    p = Projeto.abrir(config, projeto_id)
+    e = p.estado.etapas[etapa]
+    png = None
+    if origem.exists():
+        try:
+            png = str(para_png(origem, imagem, *tam))
+        except ErroRasterizar as erro:
+            p.log.aviso(etapa, erro.mensagem)
+    if r.problemas:
+        if tentativa >= limite:
+            o_que_fazer = (f"Foram {tentativa} tentativas (limite {limite}). Pare e mostre os problemas ao Julio; "
+                           "ele decide se aceita assim ou se você tenta de novo.")
+        else:
+            o_que_fazer = "Corrija os problemas e chame entregar_" + etapa + " de novo com a resposta inteira."
+    else:
+        o_que_fazer = ("Olhe a imagem com atenção (padrão do canal, traços dos personagens, objeto central, título na "
+                       "área segura, nada na faixa da legenda). Se achar problema, corrija e entregue de novo. "
+                       "Se estiver certo, mostre a imagem ao Julio e espere o OK dele para aprovar_etapa.")
+    return {
+        "projeto": p.id,
+        "situacao": "corrigir" if r.problemas else "conferir_imagem",
+        "etapa": etapa,
+        "tentativa": tentativa,
+        "limite": limite,
+        "problemas": r.problemas,
+        "o_que_fazer": o_que_fazer,
+        "imagem": png,
+        "arquivos": {Path(a).name: str(p.pasta / a) for a in e.arquivos},
+    }
+
+
 def gerar_personagens(config: Config, projeto_id: str, cliente: Any = None, numero: int | None = None,
                       conferir_visual: bool = True) -> dict[str, Any]:
-    """Etapa 3: a IA desenha os personagens no traço do kit; o Studio monta e confere a ficha."""
+    """Etapa 3. Na assinatura, devolve o pedido para o Claude desenhar; na API, faz tudo sozinho."""
     from .desenho.personagens import gerar_personagens as _gerar
     from .ia import criar_cliente
 
+    if cliente is None and config.geracao.provedor_desenho != "api":
+        return pedido_de_desenho(config, projeto_id, "personagens")
     p = Projeto.abrir(config, projeto_id)
     p.pode_comecar("personagens")
     cliente = cliente or criar_cliente(config, p.pasta / "cache" / "ia")
@@ -193,10 +314,12 @@ def gerar_personagens(config: Config, projeto_id: str, cliente: Any = None, nume
 
 
 def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_visual: bool = True) -> dict[str, Any]:
-    """Etapa 4: uma cena por corte da narração, desenhada pela IA com as peças do kit, e a folha de conferência."""
+    """Etapa 4. Na assinatura, devolve o pedido para o Claude desenhar; na API, faz tudo sozinho."""
     from .desenho.cenas import gerar_cenas as _gerar
     from .ia import criar_cliente
 
+    if cliente is None and config.geracao.provedor_desenho != "api":
+        return pedido_de_desenho(config, projeto_id, "cenas")
     p = Projeto.abrir(config, projeto_id)
     p.pode_comecar("cenas")
     cliente = cliente or criar_cliente(config, p.pasta / "cache" / "ia")

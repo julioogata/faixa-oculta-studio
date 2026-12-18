@@ -201,14 +201,22 @@ def _pedido_conferencia(projeto: Projeto, fichas: list[FichaPersonagem], imagem:
                   max_tokens=16000)
 
 
+def pedido_personagens(config: Config, projeto: Projeto, kit: Kit | None = None, numero: int | None = None) -> tuple[Pedido, int]:
+    """O pedido para quem for desenhar (a API ou o Claude da assinatura pelo MCP) e o número do vídeo."""
+    kit = kit or Kit(config.pastas.kit)
+    numero = numero or kit.ultimo_numero() + 1
+    return _pedido_desenho(kit, projeto, numero), numero
+
+
 def gerar_personagens(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit | None = None,
-                      numero: int | None = None, conferir_visual: bool = True) -> ResultadoPersonagens:
+                      numero: int | None = None, conferir_visual: bool = True,
+                      limite: int | None = None) -> ResultadoPersonagens:
     projeto.pode_comecar("personagens")
     kit = kit or Kit(config.pastas.kit)
     numero = numero or kit.ultimo_numero() + 1
     pasta = projeto.pasta / "personagens"
     pasta.mkdir(exist_ok=True)
-    limite = max(1, config.geracao.max_regeracoes_por_cena)
+    limite = limite or max(1, config.geracao.max_regeracoes_por_cena)
     existentes = kit.funcoes_existentes()
     gasto_inicial = cliente.gasto_usd
     correcao, problemas, aprovado = "", [], False

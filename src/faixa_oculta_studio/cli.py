@@ -16,6 +16,14 @@ def _imprimir(dados: object) -> None:
     print(json.dumps(dados, ensure_ascii=False, indent=2))
 
 
+def _resumo_pedido(r: dict) -> dict:
+    """No modo assinatura o pedido é longo: no terminal mostra só onde ele está e o próximo passo."""
+    if r.get("situacao") != "aguardando_desenho":
+        return r
+    return {"projeto": r["projeto"], "situacao": r["situacao"], "pedido": r["arquivos"]["pedido.md"],
+            "proximo_passo": f"Peça ao Claude para ler o pedido e entregar com: fos entregar {r['projeto']} {r['etapa']} resposta.json"}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="fos", description="Faixa Oculta Studio: vídeos novos a partir de um roteiro.")
     ap.add_argument("--versao", action="version", version=f"Faixa Oculta Studio {__version__}")
@@ -47,6 +55,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--numero", type=int, help="número do vídeo (sufixo das peças novas); padrão: o próximo")
     s = sub.add_parser("cenas", help="a IA desenha uma cena por corte da narração e monta a folha para você aprovar")
     s.add_argument("projeto")
+    s = sub.add_parser("entregar", help="entrega o desenho feito pelo Claude (JSON) para conferir e montar a imagem")
+    s.add_argument("projeto")
+    s.add_argument("etapa", choices=["personagens", "cenas"])
+    s.add_argument("arquivo", help="arquivo .json com a resposta no formato do pedido")
     s = sub.add_parser("pacote", help="gera legenda, título, fontes e conferência do projeto")
     s.add_argument("projeto")
 
@@ -85,12 +97,19 @@ def main(argv: list[str] | None = None) -> int:
             return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "personagens":
             r = servico.gerar_personagens(config, args.projeto, numero=args.numero)
-            _imprimir(r)
+            _imprimir(_resumo_pedido(r))
             return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "cenas":
             r = servico.gerar_cenas(config, args.projeto)
-            _imprimir(r)
+            _imprimir(_resumo_pedido(r))
             return 2 if r["situacao"] == "parada" else 0
+        elif args.comando == "entregar":
+            from pathlib import Path
+
+            texto = Path(args.arquivo).expanduser().read_text(encoding="utf-8")
+            r = servico.entregar_desenho(config, args.projeto, args.etapa, texto)
+            _imprimir(r)
+            return 2 if r["situacao"] == "corrigir" else 0
         elif args.comando == "pacote":
             from .pacote import gerar_pacote
             from .projeto import Projeto

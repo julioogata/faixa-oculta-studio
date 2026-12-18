@@ -10,8 +10,8 @@ Estado em 18/12/2026:
 | 1. Diagnóstico | pronto |
 | 2. Roteiro A/B | pronto (texto livre chega com o módulo de IA) |
 | 3. Validação anti-flop | pronto |
-| 4. Bíblia de personagens | pronto (`fos personagens`; precisa da chave de API) |
-| 5. Cenas + conferência visual | pronto (`fos cenas`; precisa da chave de API) |
+| 4. Bíblia de personagens | pronto (pela assinatura via MCP, ou pela API) |
+| 5. Cenas + conferência visual | pronto (pela assinatura via MCP, ou pela API) |
 | 6. Narração anexada + sincronia | pronto |
 | 7. Montagem e render | mixagem, render 1080x1920 e versão leve prontos; falta montar a composição a partir das cenas |
 | 8. Legenda e pacote | pronto |
@@ -71,8 +71,15 @@ roteiro e o que foi falado. A legenda karaoke usa sempre a grafia do roteiro.
 
 ## Personagens e cenas (IA)
 
-Precisa da chave da Anthropic em `~/.faixa-oculta-studio/chaves.toml` (`anthropic = "..."`) ou do `ant auth login`.
-A chave nunca passa pelo MCP. A IA escreve no traço do kit, sem mudar o kit:
+**Padrão: pela sua assinatura do Claude, sem custo extra.** O Claude Code/Desktop, ligado ao Studio pelo MCP,
+chama `gerar_personagens`, recebe o pedido pronto (regras do canal, catálogo do kit, roteiro, tempos), desenha e
+entrega com `entregar_personagens`. O Studio confere o código, desenha a ficha e devolve a imagem para o Claude
+olhar e corrigir. O mesmo vale para `gerar_cenas` / `entregar_cenas`. No terminal: `fos personagens PROJETO`
+grava o pedido em `personagens/pedido.md`, e `fos entregar PROJETO personagens resposta.json` confere a resposta.
+
+**Opcional: pela API da Anthropic (cobra por uso).** Ponha `provedor_desenho = "api"` em `[geracao]` e a chave em
+`~/.faixa-oculta-studio/chaves.toml` (`anthropic = "..."`) ou faça `ant auth login`. Aí o Studio faz tudo sozinho.
+A chave nunca passa pelo MCP. Nos dois modos a IA escreve no traço do kit, sem mudar o kit:
 
 ```
 fos personagens 2026-12-18-belchior   # personagens/personagensNN.py + ficha.png (4 expressões, 3 poses)
@@ -82,12 +89,12 @@ fos cenas 2026-12-18-belchior         # cenas/build.py + folha.png (uma miniatur
 
 Cada etapa confere o código (só desenho), roda no kit sem gerar arquivos, manda a imagem para a IA conferir e
 refaz até `max_regeracoes_por_cena` vezes. Se não resolver, para e mostra os problemas. Respostas iguais ficam em
-cache na pasta do projeto (não paga duas vezes). Custo aproximado: personagens US$ 0,20–0,60, cenas US$ 0,50–2,00
+cache na pasta do projeto (não paga duas vezes). No modo API, custo aproximado: personagens US$ 0,20–0,60, cenas US$ 0,50–2,00
 por vídeo (Claude Opus 5.5), somado em `estado.json` → `custos_estimados`. Se o modelo principal recusar um pedido,
 a API tenta sozinha um modelo reserva (fallback ligado por padrão).
 
 Ferramentas: `enviar_roteiro`, `validar_padrao`, `enviar_narracao`, `gerar_personagens`,
-`gerar_cenas`, `montar_video`, `status_do_projeto`, `listar_projetos`, `aprovar_etapa`.
+`entregar_personagens`, `gerar_cenas`, `entregar_cenas`, `montar_video`, `status_do_projeto`, `listar_projetos`, `aprovar_etapa`.
 
 Claude Desktop (no Mac): em Configurações > Desenvolvedor > Editar configuração, acrescente:
 

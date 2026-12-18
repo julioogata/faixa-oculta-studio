@@ -237,13 +237,23 @@ def _problemas_estrutura(cortes: list[Corte], previa: dict[str, Any]) -> list[di
     return problemas
 
 
-def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit | None = None,
-                conferir_visual: bool = True) -> ResultadoCenas:
+@dataclass
+class ContextoCenas:
+    pasta: Path
+    cortes: list[Corte]
+    numero: int
+    personagens: dict[str, Any]
+    codigo_personagens: str
+    extras: dict[str, str] | None
+    cabecalho: str
+    ficha: Path
+
+
+def preparar_cenas(config: Config, projeto: Projeto, kit: Kit) -> ContextoCenas:
     projeto.pode_comecar("cenas")
     if projeto.estado.etapas["narracao"].situacao not in ("aprovada", "pronta"):
         raise ErroProjeto("As cenas seguem os tempos da narração, que ainda não foi feita.",
                           "Mande a faixa de narração primeiro (fos narracao).")
-    kit = kit or Kit(config.pastas.kit)
     pasta = projeto.pasta / "cenas"
     pasta.mkdir(exist_ok=True)
     sinc = json.loads((projeto.pasta / "audio" / "sincronia.json").read_text(encoding="utf-8"))
@@ -254,10 +264,25 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
     numero = int(pers.get("numero") or kit.ultimo_numero() + 1)
     arq_pers = pers.get("arquivo_codigo") or ""
     codigo_pers = (projeto.pasta / "personagens" / arq_pers).read_text(encoding="utf-8") if arq_pers else ""
-    extras = {arq_pers: codigo_pers} if arq_pers else None
-    cabecalho = cabecalho_build(roteiro.titulo, numero, cortes, float(sinc["audio_s"]))
-    ficha = projeto.pasta / "personagens" / "ficha.png"
-    limite = max(1, config.geracao.max_regeracoes_por_cena)
+    return ContextoCenas(pasta=pasta, cortes=cortes, numero=numero, personagens=pers, codigo_personagens=codigo_pers,
+                         extras={arq_pers: codigo_pers} if arq_pers else None,
+                         cabecalho=cabecalho_build(roteiro.titulo, numero, cortes, float(sinc["audio_s"])),
+                         ficha=projeto.pasta / "personagens" / "ficha.png")
+
+
+def pedido_cenas(config: Config, projeto: Projeto, kit: Kit | None = None) -> Pedido:
+    kit = kit or Kit(config.pastas.kit)
+    c = preparar_cenas(config, projeto, kit)
+    return _pedido_cenas(kit, projeto, c.numero, c.cortes, c.cabecalho, c.personagens, c.codigo_personagens)
+
+
+def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit | None = None,
+                conferir_visual: bool = True, limite: int | None = None) -> ResultadoCenas:
+    kit = kit or Kit(config.pastas.kit)
+    ctx = preparar_cenas(config, projeto, kit)
+    pasta, cortes, numero, cabecalho, ficha, extras = ctx.pasta, ctx.cortes, ctx.numero, ctx.cabecalho, ctx.ficha, ctx.extras
+    pers, codigo_pers = ctx.personagens, ctx.codigo_personagens
+    limite = limite or max(1, config.geracao.max_regeracoes_por_cena)
     gasto_inicial = cliente.gasto_usd
     correcao, problemas, aprovado, obs, resumos = "", [], False, "", []
     tentativa = 0
@@ -280,6 +305,7 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
         if previa.get("cenas"):
             pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa.get("css", ""))
             (pasta / "folha.html").write_text(pagina, encoding="utf-8")
+            (pasta / "folha.json").write_text(json.dumps([larg, alt]), encoding="utf-8")
         if not problemas and conferir_visual:
             try:
                 png = para_png(pasta / "folha.html", pasta / "folha.png", larg, alt)

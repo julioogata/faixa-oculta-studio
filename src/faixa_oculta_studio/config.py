@@ -67,7 +67,7 @@ class Padrao:
 @dataclass
 class Geracao:
     max_regeracoes_por_cena: int = 3
-    provedor_desenho: str = "svg-claude"
+    provedor_desenho: str = "assinatura"  # assinatura (Claude do plano, pelo MCP) | api (chave da Anthropic)
     provedor_texto: str = "claude"
 
 

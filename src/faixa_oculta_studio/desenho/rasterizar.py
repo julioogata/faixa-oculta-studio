@@ -3,7 +3,8 @@
 Tenta, nesta ordem, o que já estiver instalado (não instala nada):
 1. Playwright para Python (Chromium);
 2. Playwright para Node (o mesmo motor que o HyperFrames usa);
-3. qlmanage (vem no macOS; serve para SVG simples).
+3. Chrome/Chromium pela linha de comando (o Chrome do Mac ou o que o HyperFrames baixou);
+4. qlmanage (vem no macOS; serve para SVG simples).
 """
 
 from __future__ import annotations
@@ -55,6 +56,29 @@ def _playwright_node(origem: Path, destino: Path, largura: int, altura: int) -> 
         return r.returncode == 0 and destino.exists()
 
 
+def achar_chrome() -> str | None:
+    """Um Chrome que funcione sem janela: o instalado no Mac ou o baixado pelo HyperFrames (puppeteer)."""
+    candidatos = [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        *sorted(map(str, Path.home().glob(".cache/puppeteer/chrome-headless-shell/*/*/chrome-headless-shell")), reverse=True),
+        *sorted(map(str, Path.home().glob(".cache/puppeteer/chrome/*/*/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")), reverse=True),
+        shutil.which("chromium") or "", shutil.which("google-chrome") or "", "/opt/pw-browsers/chromium",
+    ]
+    return next((c for c in candidatos if c and Path(c).is_file() and os.access(c, os.X_OK)), None)
+
+
+def _chrome_cli(origem: Path, destino: Path, largura: int, altura: int) -> bool:
+    chrome = achar_chrome()
+    if not chrome:
+        return False
+    r = subprocess.run([chrome, "--headless", "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
+                        f"--window-size={largura},{altura}", "--virtual-time-budget=4000",
+                        f"--screenshot={destino.resolve()}", origem.resolve().as_uri()],
+                       capture_output=True, text=True, timeout=120)
+    return r.returncode == 0 and destino.exists()
+
+
 def _qlmanage(origem: Path, destino: Path, largura: int, altura: int) -> bool:
     if not shutil.which("qlmanage") or origem.suffix != ".svg":
         return False
@@ -68,7 +92,7 @@ def _qlmanage(origem: Path, destino: Path, largura: int, altura: int) -> bool:
     return False
 
 
-MOTORES = (_playwright_python, _playwright_node, _qlmanage)
+MOTORES = (_playwright_python, _playwright_node, _chrome_cli, _qlmanage)
 
 
 def tamanho_svg(svg: str) -> tuple[int, int] | None:
