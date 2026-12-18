@@ -1,0 +1,76 @@
+"""Render local com o HyperFrames, nos formatos do projeto.
+
+O desenho é vetorial (SVG). Para sair nítido em 1080x1920 a partir da composição do kit
+(720x1280), o HyperFrames renderiza em 4K vertical (re-rasteriza o vetor) e o ffmpeg reduz
+para o tamanho final. Nada depende de serviço online.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..diagnostico import VERSAO_HYPERFRAMES, achar, ambiente
+from ..erros import ErroStudio
+from ..narracao.audio import _ffmpeg, _rodar, duracao
+
+
+@dataclass(frozen=True)
+class Formato:
+    nome: str
+    largura: int
+    altura: int
+    preset_4k: str  # --resolution do HyperFrames com a mesma proporção
+    zona_segura: str
+
+
+FORMATOS = {
+    "reels": Formato("Reels/TikTok/Shorts 9:16", 1080, 1920, "portrait-4k", "título entre 20% e 80% da altura (3:4 central)"),
+    "youtube": Formato("YouTube 16:9", 1920, 1080, "landscape-4k", "longe da barra de progresso e dos botões"),
+    "quadrado": Formato("Feed 1:1", 1080, 1080, "square-4k", "centro"),
+    "feed45": Formato("Feed 4:5", 1080, 1350, "", "centro"),
+}
+
+
+def render_hyperframes(pasta: Path, saida: Path, formato: Formato, permitir_baixar: bool = False,
+                       timeout_s: int = 3600) -> Path:
+    """Roda `hyperframes render` na pasta da composição e devolve o MP4 no tamanho final."""
+    npx = achar("npx")
+    if not npx:
+        raise ErroStudio("Não achei o npx (Node.js) neste computador.", "Rode 'fos diagnostico'.")
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    bruto = saida.with_name(saida.stem + "-4k" + saida.suffix) if formato.preset_4k else saida
+    cmd = [npx, "--yes" if permitir_baixar else "--no-install", f"hyperframes@{VERSAO_HYPERFRAMES}", "render",
+           "--output", str(bruto)]
+    if formato.preset_4k:
+        cmd += ["--resolution", formato.preset_4k]
+    r = subprocess.run(cmd, cwd=pasta, capture_output=True, text=True, env=ambiente(), timeout=timeout_s)
+    if r.returncode != 0 or not bruto.exists():
+        ultima = ((r.stderr or r.stdout).strip().splitlines() or ["sem detalhes"])[-1]
+        raise ErroStudio(f"O render falhou: {ultima}", "Veja o log do projeto; o resto do projeto não foi mexido.")
+    if bruto != saida:
+        _rodar([_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(bruto),
+                "-vf", f"scale={formato.largura}:{formato.altura}:flags=lanczos", "-c:v", "libx264", "-crf", "16",
+                "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", str(saida)],
+               "reduzir o render 4K para o tamanho final")
+        bruto.unlink(missing_ok=True)
+    return saida
+
+
+def versao_leve(video: Path, saida: Path, limite_mb: float = 9.2) -> Path:
+    """Versão < 10 MB para envio pelo navegador (mesma receita do finalizar.sh: 2 passadas)."""
+    import tempfile
+
+    total = duracao(video)
+    kbps = int(limite_mb * 8e6 / total / 1000 - 128)
+    if kbps < 300:
+        raise ErroStudio("O vídeo é longo demais para caber em 10 MB com qualidade.", "Use o arquivo completo.")
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        base = [_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(video), "-c:v", "libx264",
+                "-b:v", f"{kbps}k", "-passlogfile", str(Path(tmp) / "passe")]
+        _rodar(base + ["-pass", "1", "-an", "-f", "null", "/dev/null"], "comprimir (1ª passada)")
+        _rodar(base + ["-pass", "2", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(saida)],
+               "comprimir (2ª passada)")
+    return saida
