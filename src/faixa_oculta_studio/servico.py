@@ -7,13 +7,16 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .config import Config
 from .erros import ErroRoteiro
 from .projeto import Projeto, listar
 from .roteiro.parser import eh_formato_ab, ler_roteiro_ab
 from .validacao.checklist import validar
+
+if TYPE_CHECKING:
+    from .narracao.transcrever import Transcritor
 
 
 def enviar_roteiro(config: Config, texto: str) -> dict[str, Any]:
@@ -89,3 +92,78 @@ def ler_arquivo_roteiro(caminho: str) -> str:
     if not arq.exists():
         raise ErroRoteiro(f"Não achei o arquivo {arq}.", "Confira o caminho do roteiro.")
     return arq.read_text(encoding="utf-8")
+
+
+# ----------------------------------------------------------------- narração e sincronia
+ITENS_DE_TEMPO = ("payoff_3s", "conflito_15s", "cena_4s", "numero_12s", "virada_30_45", "duracao")
+
+
+def preparar_narracao(config: Config, projeto_id: str, arquivo_audio: str, tratar_voz: bool = False,
+                      velocidade: float | None = None, transcritor: "Transcritor | None" = None) -> dict[str, Any]:
+    """Importa a faixa anexada, transcreve, alinha ao roteiro e monta a sincronia das cenas."""
+    from .narracao.alinhar import alinhar
+    from .narracao.audio import importar
+    from .narracao.sincronia import cenas_em_texto, frases_reais, sincronizar
+    from .narracao.transcrever import TranscritorHyperFrames
+
+    p = Projeto.abrir(config, projeto_id)
+    p.pode_comecar("narracao")
+    pad = config.padrao
+    vel = pad.velocidade_narracao_anexada if velocidade is None else velocidade
+    p.log.info("Narração", f"Importando {Path(arquivo_audio).name} (velocidade {vel:g}x"
+                           f"{', com tratamento de voz' if tratar_voz else ''}).")
+    audio = importar(Path(arquivo_audio), p.pasta / "audio", velocidade=vel, tratar_voz=tratar_voz)
+    p.log.info("Narração", f"Narração pronta: {audio.duracao_s:.2f}s. Transcrevendo para achar o tempo de cada palavra.")
+    transcricao = (transcritor or TranscritorHyperFrames()).transcrever(audio.arquivo)
+
+    roteiro = p.roteiro()
+    al = alinhar(roteiro.parte_b.narracao, transcricao)
+    sinc = sincronizar(al.palavras, pad.cena_max_s, pad.batida_min_s, pad.batida_max_s, pad.tela_final_s)
+    pasta = p.pasta / "audio"
+    (pasta / "palavras.json").write_text(json.dumps(al.para_json(), ensure_ascii=False, indent=0), encoding="utf-8")
+    (pasta / "sincronia.json").write_text(json.dumps(sinc.para_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
+    texto_cenas = cenas_em_texto(sinc)
+    if al.divergencias:
+        texto_cenas += "\nDiferenças entre o roteiro e o áudio (a legenda usa a grafia do roteiro):\n"
+        texto_cenas += "".join(f"- {d}\n" for d in al.divergencias)
+    (pasta / "cenas.txt").write_text(texto_cenas, encoding="utf-8")
+
+    v = validar(roteiro, config, tempos=frases_reais(al.palavras), tempos_reais=True)
+    de_tempo = [r for r in v.resultados if r.id in ITENS_DE_TEMPO]
+    excecoes = set(p.estado.etapas["validacao"].excecoes)
+    falhas = [r for r in de_tempo if r.status.value == "FALHOU" and r.id not in excecoes]
+    linhas = ["# Conferência com os tempos reais da narração", "", "| Situação | Regra | Detalhe |", "|---|---|---|"]
+    for r in de_tempo:
+        sit = r.status.value + (" (exceção aprovada)" if r.id in excecoes and r.status.value == "FALHOU" else "")
+        linhas.append(f"| {sit} | {r.regra} | {r.detalhe.replace('|', '/')} |")
+    (pasta / "conferencia-tempos.md").write_text("\n".join(linhas) + "\n", encoding="utf-8")
+
+    arquivos = ["audio/narracao.wav", "audio/palavras.json", "audio/sincronia.json", "audio/cenas.txt",
+                "audio/conferencia-tempos.md"]
+    problemas = [f"{r.id}: {r.detalhe}" for r in falhas]
+    if al.taxa < 0.6:
+        problemas.insert(0, f"só {al.taxa:.0%} das palavras do roteiro foram achadas no áudio: "
+                            "a narração gravada parece ser de outro texto")
+    if problemas:
+        p.marcar("narracao", "parada", "Parei: " + " | ".join(problemas), arquivos)
+        situacao = "parada"
+    elif sinc.avisos or al.divergencias:
+        p.marcar("narracao", "pronta", f"{len(sinc.cenas)} cenas sincronizadas; confira os avisos em audio/cenas.txt.",
+                 arquivos)
+        situacao = "pronta"
+    else:
+        p.marcar("narracao", "pronta", f"{len(sinc.cenas)} cenas sincronizadas, sem avisos.", arquivos)
+        p.aprovar("narracao", por="Studio (tudo OK)")
+        situacao = "aprovada"
+    return {
+        "projeto": p.id,
+        "situacao": situacao,
+        "narracao_s": sinc.audio_s,
+        "video_s": sinc.total_s,
+        "cenas": len(sinc.cenas),
+        "palavras_alinhadas": f"{al.taxa:.0%}",
+        "divergencias": al.divergencias,
+        "avisos": sinc.avisos,
+        "problemas": problemas,
+        "arquivos": {a: str(p.pasta / a) for a in arquivos},
+    }

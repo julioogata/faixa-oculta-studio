@@ -52,6 +52,11 @@ class Padrao:
     # 140–150 palavras em ~50 s a 1,20x dão ~2,9 palavras por segundo.
     palavras_por_segundo: float = 2.9
     cena_max_s: float = 4.0
+    # Batidas visuais dentro da cena, onde a voz respira (ritmo dos vídeos #44 a #50).
+    batida_min_s: float = 0.8
+    batida_max_s: float = 1.7
+    # Tela final sem narração ("Manda pra...", "Qual música...", "Segue a Faixa Oculta").
+    tela_final_s: float = 5.0
     volume_musica: int = 18
     subida_musica_s: float = 3.0
     velocidade_voz_ia: float = 1.20

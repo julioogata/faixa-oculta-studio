@@ -35,6 +35,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--excecao", action="append", default=[], help="item da validação aprovado como exceção")
     s.add_argument("--motivo", default="")
 
+    s = sub.add_parser("narracao", help="importa a sua faixa de narração e sincroniza com o roteiro")
+    s.add_argument("projeto")
+    s.add_argument("audio", help="arquivo da narração (m4a, mp3, wav...)")
+    s.add_argument("--tratar-voz", action="store_true", help="limpa a gravação de celular (como o tratar_voz.sh)")
+    s.add_argument("--velocidade", type=float, default=None, help="acelerar a faixa (padrão: não mexe)")
+    s.add_argument("--transcricao", default=None, help="usar uma transcrição que já existe (transcript.json)")
+
     s = sub.add_parser("status", help="mostra em que etapa o projeto está")
     s.add_argument("projeto")
 
@@ -55,6 +62,15 @@ def main(argv: list[str] | None = None) -> int:
             return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "aprovar":
             _imprimir(servico.aprovar_etapa(config, args.projeto, args.etapa, args.excecao, args.motivo))
+        elif args.comando == "narracao":
+            from pathlib import Path
+
+            from .narracao.transcrever import TranscritorArquivo
+
+            tr = TranscritorArquivo(Path(args.transcricao).expanduser()) if args.transcricao else None
+            r = servico.preparar_narracao(config, args.projeto, args.audio, args.tratar_voz, args.velocidade, tr)
+            _imprimir(r)
+            return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "status":
             from .projeto import Projeto
 

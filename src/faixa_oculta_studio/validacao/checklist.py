@@ -56,6 +56,11 @@ class Contexto:
     config: Config
     historico: str = ""  # texto do HISTORICO-POSTS.md
     videos_existentes: list[str] = field(default_factory=list)  # nomes de arquivos/pastas de vídeos antigos
+    tempos_reais: bool = False  # True quando os tempos vêm do áudio gravado
+
+    @property
+    def fonte_tempo(self) -> str:
+        return "pelo áudio gravado" if self.tempos_reais else "pela estimativa"
 
     @property
     def narracao(self) -> str:
@@ -129,7 +134,7 @@ def _payoff(c: Contexto) -> tuple[Status, str]:
         return Status.OK, f'"{primeira.texto}" termina em ~{primeira.fim_s:.1f}s.'
     if primeira.fim_s <= 5.0:
         return Status.CONFERIR, (
-            f'A 1ª frase ("{primeira.texto}") termina em ~{primeira.fim_s:.1f}s pela estimativa; '
+            f'A 1ª frase ("{primeira.texto}") termina em ~{primeira.fim_s:.1f}s {c.fonte_tempo}; '
             "confirmar que o paradoxo já está dito nos 3 primeiros segundos."
         )
     return Status.FALHOU, f"A 1ª frase leva ~{primeira.fim_s:.1f}s ({primeira.palavras} palavras): o payoff chega tarde."
@@ -187,7 +192,7 @@ def _virada(c: Contexto) -> tuple[Status, str]:
         return Status.OK, f"Entre 30–45s: {', '.join(dict.fromkeys(nums))}."
     falta = "data" if not anos else "número"
     achado = f" (achei só: {', '.join(dict.fromkeys(nums))})" if nums else ""
-    return Status.FALHOU, f"Pela estimativa de tempo, a narração entre 30–45s não tem {falta}{achado}: \"{trecho[:140]}\""
+    return Status.FALHOU, f"{c.fonte_tempo.capitalize()}, a narração entre 30–45s não tem {falta}{achado}: \"{trecho[:140]}\""
 
 
 @item("pergunta_final", ANTI, "Pergunta final pessoal e binária, nunca abstrata")
@@ -284,10 +289,18 @@ def _seguir(c: Contexto) -> tuple[Status, str]:
 def _duracao(c: Contexto) -> tuple[Status, str]:
     p = c.config.padrao
     n = len(palavras(c.narracao))
-    total = c.tempos[-1].fim_s if c.tempos else 0.0
+    fala = c.tempos[-1].fim_s if c.tempos else 0.0
     b = c.roteiro.parte_b
     alvo_min = b.alvo_min_s or p.duracao_min_s
     alvo_max = b.alvo_max_s or p.duracao_max_s
+    if c.tempos_reais:
+        total = fala + p.tela_final_s
+        resumo = (f"{n} palavras; narração de {fala:.1f}s + {p.tela_final_s:g}s de tela final = {total:.1f}s "
+                  f"(padrão {p.duracao_min_s:g}–{p.duracao_max_s:g}s).")
+        if p.duracao_min_s <= total <= p.duracao_max_s:
+            return Status.OK, resumo
+        return Status.FALHOU, resumo + " Fora do padrão."
+    total = fala
     resumo = f"{n} palavras, ~{total:.0f}s estimados (alvo {alvo_min:g}–{alvo_max:g}s)."
     if total < alvo_min * 0.8 or total > p.duracao_max_s * 1.15:
         return Status.FALHOU, resumo + " Fora do padrão mesmo com a margem da estimativa."
@@ -414,13 +427,16 @@ def ler_historico(config: Config) -> tuple[str, list[str]]:
 
 
 def validar(roteiro: Roteiro, config: Config, historico: str | None = None,
-            videos_existentes: list[str] | None = None) -> Validacao:
+            videos_existentes: list[str] | None = None,
+            tempos: list[FraseTemporizada] | None = None, tempos_reais: bool = False) -> Validacao:
+    """Confere o checklist. Sem `tempos`, estima pelo número de palavras; com eles, usa os reais."""
     if historico is None or videos_existentes is None:
         h, v = ler_historico(config)
         historico = h if historico is None else historico
         videos_existentes = v if videos_existentes is None else videos_existentes
-    tempos = estimar_tempos(roteiro.parte_b.narracao, config.padrao.palavras_por_segundo)
-    ctx = Contexto(roteiro, tempos, config, historico, videos_existentes)
+    if tempos is None:
+        tempos = estimar_tempos(roteiro.parte_b.narracao, config.padrao.palavras_por_segundo)
+    ctx = Contexto(roteiro, tempos, config, historico, videos_existentes, tempos_reais)
     resultados = []
     for id_, grupo, regra, fn in _ITENS:
         status, detalhe = fn(ctx)

@@ -45,6 +45,16 @@ NOMES_ETAPAS = {
 # Etapas que o Julio aprova (as outras avançam sozinhas quando dão certo).
 ETAPAS_COM_APROVACAO = ("roteiro", "personagens", "cenas", "video")
 SUBPASTAS = ("personagens", "cenas", "audio", "video", "pacote")
+# O que cada etapa precisa ter aprovado antes. A narração pode andar junto com os desenhos.
+DEPENDE_DE = {
+    "roteiro": (),
+    "validacao": ("roteiro",),
+    "personagens": ("validacao",),
+    "cenas": ("personagens",),
+    "narracao": ("validacao",),
+    "video": ("cenas", "narracao"),
+    "pacote": ("video",),
+}
 
 
 def agora() -> str:
@@ -170,8 +180,7 @@ class Projeto:
     # ------------------------------------------------------------- aprovação
     def pode_comecar(self, etapa: str) -> None:
         """Erro claro se a etapa anterior ainda não foi aprovada."""
-        i = ETAPAS.index(etapa)
-        for anterior in ETAPAS[:i]:
+        for anterior in DEPENDE_DE[etapa]:
             if self.estado.etapas[anterior].situacao != "aprovada":
                 raise ErroProjeto(
                     f"A etapa '{NOMES_ETAPAS[etapa]}' espera a aprovação de '{NOMES_ETAPAS[anterior]}'.",
