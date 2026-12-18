@@ -190,3 +190,25 @@ def gerar_personagens(config: Config, projeto_id: str, cliente: Any = None, nume
         "custo_usd": r.custo_usd,
         "arquivos": {Path(a).name: str(p.pasta / a) for a in e.arquivos},
     }
+
+
+def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_visual: bool = True) -> dict[str, Any]:
+    """Etapa 4: uma cena por corte da narração, desenhada pela IA com as peças do kit, e a folha de conferência."""
+    from .desenho.cenas import gerar_cenas as _gerar
+    from .ia import criar_cliente
+
+    p = Projeto.abrir(config, projeto_id)
+    p.pode_comecar("cenas")
+    cliente = cliente or criar_cliente(config, p.pasta / "cache" / "ia")
+    r = _gerar(config, p, cliente, conferir_visual=conferir_visual)
+    e = p.estado.etapas["cenas"]
+    return {
+        "projeto": p.id,
+        "situacao": e.situacao,
+        "mensagem": e.mensagem,
+        "cortes": len(r.cortes),
+        "tentativas": r.tentativas,
+        "problemas": r.problemas,
+        "custo_usd": r.custo_usd,
+        "arquivos": {Path(a).name: str(p.pasta / a) for a in e.arquivos},
+    }

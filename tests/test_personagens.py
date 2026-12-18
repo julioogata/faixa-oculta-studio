@@ -16,6 +16,14 @@ from faixa_oculta_studio.roteiro.parser import ler_roteiro_ab
 
 CARREGAR = '''
 import glob as _glob
+S = []
+CSS = ".paper { background:#ECE4CF; }"
+def scene(sid, d, art, html_over, js, dark=False, **kw):
+    pass
+def add(i, sid, art, over, js, **kw):
+    d = round(T[i + 1] - T[i], 2)
+    scene(sid, d, art, over, js(d) if callable(js) else js, **kw)
+    S.append((sid, T[i], d))
 def _p(d, fill="none", sw=6):
     return f'<path d="{d}" fill="{fill}" stroke="#221d19" stroke-width="{sw}"/>'
 def person(pid, x, y, s=1.0, mouth="flat", brows="sleepy", flip=False, **kw):

@@ -95,6 +95,15 @@ class Kit:
         arqs = self.arquivos_personagens()
         return arqs[-1].read_text(encoding="utf-8") if arqs else ""
 
+    def modelo_build(self) -> str:
+        arq = self.pasta / "modelo_build.py"
+        return arq.read_text(encoding="utf-8") if arq.exists() else ""
+
+    def exemplo_build(self) -> str:
+        """O build.py do vídeo mais recente: mostra para a IA como as cenas são escritas."""
+        builds = sorted((p for p in self.pasta.parent.glob("video-*/build.py")), key=lambda p: _numero(p.parent))
+        return builds[-1].read_text(encoding="utf-8") if builds else ""
+
     def funcoes_existentes(self) -> set[str]:
         """Nomes de funções já definidas no kit (para a IA não sobrescrever sem querer)."""
         nomes: set[str] = set()
@@ -137,6 +146,42 @@ class Kit:
             return json.loads((video / "saida.json").read_text(encoding="utf-8"))
 
 
+    def previa_build(self, cabecalho: str, codigo: str, extras: dict[str, str] | None = None, timeout: int = 120) -> dict:
+        """Roda um build.py (cabeçalho do Studio + código da IA) sem gerar arquivos.
+
+        Devolve cada cena (arte SVG, textos, se é escura, início) e o CSS do kit. Só o código da IA é conferido;
+        o cabeçalho é do Studio.
+        """
+        problemas = conferir_codigo(codigo)
+        if problemas:
+            raise ErroDesenho("O build não passou na conferência: " + "; ".join(problemas))
+        corpo = cabecalho.replace(LINHA_CARREGAR, "") + codigo
+        return self._rodar(_PREVIA, {"build.py": corpo}, extras or {}, timeout)
+
+    def _rodar(self, script: str, dados: dict[str, str], extras: dict[str, str], timeout: int) -> dict:
+        self.conferir()
+        with tempfile.TemporaryDirectory(prefix="fos-previa-") as tmp:
+            raiz = Path(tmp)
+            os.symlink(self.pasta, raiz / "kit", target_is_directory=True)
+            video = raiz / "video-fos"
+            (video / "compositions").mkdir(parents=True)
+            for nome, codigo in {**extras, **dados}.items():
+                (video / nome).write_text(codigo, encoding="utf-8")
+            (video / "rodar.py").write_text(script, encoding="utf-8")
+            try:
+                proc = subprocess.run([sys.executable, "-I", str(video / "rodar.py")], cwd=video, capture_output=True,
+                                      text=True, timeout=timeout)
+            except subprocess.TimeoutExpired as e:
+                raise ErroDesenho(f"O build demorou mais de {timeout} s e foi interrompido.") from e
+            if proc.returncode != 0:
+                ultima = (proc.stderr.strip().splitlines() or ["sem mensagem"])[-1]
+                raise ErroDesenho(f"O kit não carregou: {ultima}")
+            return json.loads((video / "saida.json").read_text(encoding="utf-8"))
+
+
+LINHA_CARREGAR = 'exec(open(os.path.join(HERE, "..", "kit", "carregar.py")).read())'
+
+
 def _numero(p: Path) -> int:
     m = re.findall(r"\d+", p.stem if p.is_file() else p.name)
     return int(m[0]) if m else 0
@@ -153,5 +198,28 @@ for _nome, _expr in json.load(open(os.path.join(HERE, "chamadas.json"))).items()
         _saida[_nome] = str(eval(_expr))
     except Exception as _e:
         _saida[_nome] = "ERRO: " + type(_e).__name__ + ": " + str(_e)
+json.dump(_saida, open(os.path.join(HERE, "saida.json"), "w"))
+'''
+
+# Prévia do build: carrega o kit, troca scene() por uma que só anota, e roda o build (sem a linha do carregar.py).
+_PREVIA = r'''
+import json, math, os, re, traceback
+HERE = os.path.dirname(os.path.abspath(__file__))
+exec(open(os.path.join(HERE, "..", "kit", "carregar.py")).read())
+_cenas = []
+def scene(sid, d, art, html_over, js, dark=False, **kw):
+    _cenas.append({"sid": sid, "d": d, "art": art, "over": html_over, "dark": bool(dark), "js_ok": isinstance(js, str)})
+def finish():
+    pass
+_saida = {"cenas": [], "css": globals().get("CSS", "")}
+try:
+    exec(compile(open(os.path.join(HERE, "build.py")).read(), "build.py", "exec"))
+    for (_sid, _ini, _d), _c in zip(S, _cenas):
+        _c["inicio"] = _ini
+    _saida["cenas"] = _cenas
+except Exception as _e:
+    _tb = traceback.extract_tb(_e.__traceback__)
+    _linha = [f.lineno for f in _tb if f.filename == "build.py"]
+    _saida["erro"] = type(_e).__name__ + ": " + str(_e) + (f" (linha {_linha[-1]} do build)" if _linha else "")
 json.dump(_saida, open(os.path.join(HERE, "saida.json"), "w"))
 '''

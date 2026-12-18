@@ -85,8 +85,9 @@ def criar_servidor() -> Any:
     @mcp.tool()
     @_seguro
     def gerar_cenas(projeto: str) -> dict:
-        """Gera uma cena única por frase da narração, com conferência visual automática."""
-        return _indisponivel("cenas")
+        """Gera uma cena por corte da narração (frase e respiração) com as peças do kit, monta a folha de conferência
+        e confere pela imagem, refazendo até o limite. Gasta créditos da API da Anthropic; diga o custo ao Julio."""
+        return servico.gerar_cenas(carregar(), projeto)
 
     @mcp.tool()
     @_seguro

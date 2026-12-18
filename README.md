@@ -10,13 +10,13 @@ Estado em 18/12/2026:
 | 1. Diagnóstico | pronto |
 | 2. Roteiro A/B | pronto (texto livre chega com o módulo de IA) |
 | 3. Validação anti-flop | pronto |
-| 4. Bíblia de personagens | em construção (precisa da chave de API) |
-| 5. Cenas + conferência visual | em construção (precisa da chave de API) |
+| 4. Bíblia de personagens | pronto (`fos personagens`; precisa da chave de API) |
+| 5. Cenas + conferência visual | pronto (`fos cenas`; precisa da chave de API) |
 | 6. Narração anexada + sincronia | pronto |
 | 7. Montagem e render | mixagem, render 1080x1920 e versão leve prontos; falta montar a composição a partir das cenas |
 | 8. Legenda e pacote | pronto |
 | 9. Projetos, aprovações e log | pronto |
-| 10. MCP | pronto (as ferramentas das etapas em construção respondem "indisponível") |
+| 10. MCP | pronto (`montar_video` responde "indisponível" até o módulo 7 terminar) |
 
 ## Instalar (no Mac)
 
@@ -68,6 +68,23 @@ visuais dentro de cada cena (nenhum trecho passa de 4 s sem mudança) e as difer
 roteiro e o que foi falado. A legenda karaoke usa sempre a grafia do roteiro.
 
 ## Agentes online (MCP)
+
+## Personagens e cenas (IA)
+
+Precisa da chave da Anthropic em `~/.faixa-oculta-studio/chaves.toml` (`anthropic = "..."`) ou do `ant auth login`.
+A chave nunca passa pelo MCP. A IA escreve no traço do kit, sem mudar o kit:
+
+```
+fos personagens 2026-12-18-belchior   # personagens/personagensNN.py + ficha.png (4 expressões, 3 poses)
+fos aprovar 2026-12-18-belchior personagens
+fos cenas 2026-12-18-belchior         # cenas/build.py + folha.png (uma miniatura por corte)
+```
+
+Cada etapa confere o código (só desenho), roda no kit sem gerar arquivos, manda a imagem para a IA conferir e
+refaz até `max_regeracoes_por_cena` vezes. Se não resolver, para e mostra os problemas. Respostas iguais ficam em
+cache na pasta do projeto (não paga duas vezes). Custo aproximado: personagens US$ 0,20–0,60, cenas US$ 0,50–2,00
+por vídeo (Claude Opus 5.5), somado em `estado.json` → `custos_estimados`. Se o modelo principal recusar um pedido,
+a API tenta sozinha um modelo reserva (fallback ligado por padrão).
 
 Ferramentas: `enviar_roteiro`, `validar_padrao`, `enviar_narracao`, `gerar_personagens`,
 `gerar_cenas`, `montar_video`, `status_do_projeto`, `listar_projetos`, `aprovar_etapa`.

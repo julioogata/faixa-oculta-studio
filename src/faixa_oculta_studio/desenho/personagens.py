@@ -117,6 +117,7 @@ class ResultadoPersonagens:
     problemas: list[dict[str, str]]
     custo_usd: float
     observacoes: str = ""
+    numero: int = 0
 
 
 def _pedido_desenho(kit: Kit, projeto: Projeto, numero: int, correcao: str = "") -> Pedido:
@@ -257,7 +258,7 @@ def gerar_personagens(config: Config, projeto: Projeto, cliente: ClienteBase, ki
     custo = round(cliente.gasto_usd - gasto_inicial, 4)
     resultado = ResultadoPersonagens(personagens=fichas, arquivo_codigo=nome_arq if codigo.strip() else "",
                                      tentativas=tentativa, aprovado_pela_conferencia=aprovado, problemas=problemas,
-                                     custo_usd=custo, observacoes=obs)
+                                     custo_usd=custo, observacoes=obs, numero=numero)
     (pasta / "personagens.json").write_text(json.dumps(asdict(resultado), ensure_ascii=False, indent=2), encoding="utf-8")
     projeto.estado.custos_estimados["personagens"] = round(projeto.estado.custos_estimados.get("personagens", 0) + custo, 4)
     arquivos = [f"personagens/{n}" for n in ("ficha.svg", "ficha.png", "personagens.json", resultado.arquivo_codigo)

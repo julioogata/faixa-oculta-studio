@@ -1,0 +1,315 @@
+"""Etapa 4: cenas. Uma cena por trecho da narração, desenhadas pela IA com as peças do kit.
+
+Como no fluxo de hoje (build.py do kit), o vídeo é uma lista de cortes T. O Studio monta essa lista a partir
+da sincronia da narração (início de cada frase + batidas de respiração), acrescenta a tela final sem narração
+(um corte por texto de tela final + o loop) e pede à IA o resto do build.py: capa, título, add() de cada corte e
+a cena de loop, usando os personagens aprovados.
+
+Depois o Studio:
+1. confere o código (só desenho) e roda no kit sem gerar arquivos, capturando cada cena;
+2. confere a estrutura: um add() por corte, nenhum repetido, nenhum faltando;
+3. monta a folha de conferência (todas as cenas lado a lado, com o texto falado em cada uma);
+4. manda a folha + a ficha de personagens para a IA conferir (padrão do canal, objeto central, personagens,
+   título na área segura, texto fora da faixa da legenda, cena combinando com a fala);
+5. regera com a lista de problemas até o limite; para e deixa o Julio decidir se não resolver.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from ..config import Config
+from ..erros import ErroProjeto
+from ..ia import ClienteBase, Pedido
+from ..projeto import Projeto
+from .kit import ErroDesenho, Kit, conferir_codigo
+from .rasterizar import ErroRasterizar, para_png
+
+REGRAS_CENAS = """Você monta as cenas de um vídeo do canal Faixa Oculta (histórias da música brasileira), escrevendo o
+build.py do kit de peças, igual aos vídeos anteriores. O visual é fixo: 9:16, ilustração 2D à mão, contorno preto
+grosso, bonecos de palito com cabeça grande, cores chapadas, fundo de papel pautado bege (ou cenário do kit).
+
+Regras do canal que valem para toda cena:
+- Uma cena por corte da lista T que você recebe; a cena i usa add(i, "ci-apelido", arte, textos, animação).
+  Use exatamente os índices de 0 até o último, cada um uma vez, na ordem.
+- Cena 0 é a CAPA (primeiro quadro = thumbnail): título grande em caixa alta na área segura (entre 20% e 80% da
+  altura, ou seja entre y=256 e y=1024 em 1280), com a palavra-chave em laranja (OR/ORD), personagens nomeados.
+- A última cena é o LOOP: volta exatamente para a capa (mesma arte e título), para o vídeo recomeçar sem emenda.
+- Cada cena mostra o que está sendo falado naquele trecho, com um objeto ou ação central; nada de cena repetida.
+- O objeto central do roteiro aparece em todas as cenas em que o roteiro pede.
+- Personagem aparece com o nome (tag/NOME) na primeira vez em que surge.
+- Carimbo (cst) no TOP, com no máximo 4 palavras, a palavra-chave em OR(); o carimbo entra na hora em que a palavra
+  é falada (use at(i, segundo)).
+- Nada de texto na faixa da legenda (de y=960 a y=1110): a legenda palavra por palavra é desenhada ali depois.
+- Chamada para seguir só na tela (textos da tela final), nunca na narração.
+- A animação mexe a cena o tempo todo (o kit tem osc, headbob, slam, pop, jig...). Nenhum trecho parado.
+- Não chame finish(); não abra arquivos; não importe módulos. AUDIO, DUR e T já estão definidos.
+"""
+
+ESQUEMA_CENAS: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "codigo": {"type": "string"},
+        "cenas": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"indice": {"type": "integer"}, "resumo": {"type": "string"},
+                               "objeto_central": {"type": "boolean"}},
+                "required": ["indice", "resumo", "objeto_central"],
+                "additionalProperties": False,
+            },
+        },
+        "observacoes": {"type": "string"},
+    },
+    "required": ["codigo", "cenas", "observacoes"],
+    "additionalProperties": False,
+}
+
+ESQUEMA_CONFERENCIA_CENAS: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "aprovado": {"type": "boolean"},
+        "problemas": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"cena": {"type": "integer"}, "problema": {"type": "string"}},
+                "required": ["cena", "problema"],
+                "additionalProperties": False,
+            },
+        },
+        "resumo": {"type": "string"},
+    },
+    "required": ["aprovado", "problemas", "resumo"],
+    "additionalProperties": False,
+}
+
+
+@dataclass
+class Corte:
+    indice: int
+    inicio_s: float
+    fim_s: float
+    texto: str  # o que é falado (ou o texto de tela final)
+    tipo: str  # capa | narracao | tela_final | loop
+
+
+@dataclass
+class ResultadoCenas:
+    cortes: list[Corte]
+    tentativas: int
+    aprovado_pela_conferencia: bool
+    problemas: list[dict[str, Any]]
+    custo_usd: float
+    observacoes: str = ""
+    resumos: list[dict[str, Any]] = field(default_factory=list)
+
+
+def montar_cortes(sincronia: dict[str, Any], palavras: list[dict[str, Any]], textos_tela_final: list[str]) -> list[Corte]:
+    """Lista de cortes do vídeo: um por frase e por batida, depois a tela final (um por texto) e o loop."""
+    marcos: list[float] = []
+    for c in sincronia["cenas"]:
+        marcos += [c["inicio_s"], *c.get("batidas_s", [])]
+    marcos = sorted({round(m, 2) for m in marcos})
+    audio, total = float(sincronia["audio_s"]), float(sincronia["total_s"])
+    cortes: list[Corte] = []
+    limites = marcos + [audio]
+    for i, (a, b) in enumerate(zip(limites, limites[1:])):
+        fala = " ".join(p["text"] for p in palavras if a - 0.01 <= p["start"] < b - 0.01)
+        cortes.append(Corte(i, a, b, fala, "capa" if i == 0 else "narracao"))
+    n_final = len(textos_tela_final) + 1
+    passo = (total - audio) / n_final
+    for k in range(n_final):
+        a = round(audio + k * passo, 2)
+        b = round(total if k == n_final - 1 else audio + (k + 1) * passo, 2)
+        ultimo = k == n_final - 1
+        cortes.append(Corte(len(cortes), a, b, "" if ultimo else textos_tela_final[k], "loop" if ultimo else "tela_final"))
+    return cortes
+
+
+def cabecalho_build(titulo: str, numero: int, cortes: list[Corte], audio_s: float) -> str:
+    t = [c.inicio_s for c in cortes] + [cortes[-1].fim_s]
+    return (f'#!/usr/bin/env python3\n"""Faixa Oculta #{numero}: {titulo}. Gerado pelo Faixa Oculta Studio a partir do roteiro aprovado.\n'
+            f'Personagens novos em personagens{numero}.py (nesta pasta). Rode: python3 build.py"""\n'
+            "import os, math, re\n"
+            "HERE = os.path.dirname(os.path.abspath(__file__))\n"
+            'exec(open(os.path.join(HERE, "..", "kit", "carregar.py")).read())\n\n'
+            f"AUDIO = {audio_s:.2f}\nDUR = {t[-1]:.2f}\nT = [{', '.join(f'{x:.2f}' for x in t)}]\n\n")
+
+
+def _pedido_cenas(kit: Kit, projeto: Projeto, numero: int, cortes: list[Corte], cabecalho: str,
+                  personagens: dict[str, Any], codigo_personagens: str, correcao: str = "") -> Pedido:
+    r = projeto.roteiro()
+    a = r.parte_a
+    linhas = [f"Vídeo #{numero}: {r.titulo}", "",
+              f"Título da capa: {a.titulo_tela}" + (f" (em laranja: {', '.join(a.palavras_laranja)})" if a.palavras_laranja else ""),
+              f"Objeto central: {a.objeto_central or '(não definido)'}", "", "Personagens aprovados (use estas funções):"]
+    linhas += [f"- {p['nome']}: {p['funcao']}(pid, x, y, s, **kw) — {'; '.join(p['tracos'])}" for p in personagens["personagens"]]
+    linhas += ["", "Cenas do roteiro (plano do autor, com tempos estimados):"]
+    linhas += [f"{c.numero}. {c.inicio_s:g}–{c.fim_s:g}s{' (' + c.rotulo + ')' if c.rotulo else ''}: {c.descricao}" for c in a.cenas]
+    linhas += ["", "Cortes do vídeo (tempos reais da narração gravada):"]
+    for c in cortes:
+        rot = {"capa": "CAPA", "loop": "LOOP (volta à capa)", "tela_final": "TELA FINAL, só texto na tela"}.get(c.tipo, "")
+        linhas.append(f"{c.indice}. {c.inicio_s:.2f}–{c.fim_s:.2f}s {rot} «{c.texto}»".replace("  ", " "))
+    linhas += ["", "O build.py começa com este cabeçalho (já pronto, não repita):", "```python", cabecalho, "```",
+               "Em 'codigo' escreva o resto do build.py (capa, título, cenas e loop), sem finish(). "
+               "Em 'cenas', um resumo de cada corte e se o objeto central aparece."]
+    if correcao:
+        linhas += ["", "A versão anterior teve estes problemas. Corrija todos e devolva o código inteiro de novo:", correcao]
+    fixo = [REGRAS_CENAS, "CATÁLOGO DO KIT (uma linha por peça):\n\n" + kit.catalogo(),
+            "MODELO DO build.py:\n\n```python\n" + kit.modelo_build() + "\n```",
+            "EXEMPLO (build.py do vídeo mais recente):\n\n```python\n" + kit.exemplo_build() + "\n```"]
+    if codigo_personagens:
+        linhas += ["", f"Código dos personagens novos (personagens{numero}.py, já carregado):", "```python", codigo_personagens, "```"]
+    return Pedido(fixo=fixo, mensagem="\n".join(linhas), esquema=ESQUEMA_CENAS, esforco="high", max_tokens=96000)
+
+
+def _pedido_conferencia(projeto: Projeto, cortes: list[Corte], folha: Path, ficha: Path | None) -> Pedido:
+    a = projeto.roteiro().parte_a
+    linhas = ["Confira a folha de cenas de um vídeo do canal Faixa Oculta (cada quadro é o primeiro instante da cena; "
+              "a animação vem depois). " + ("A segunda imagem é a ficha de personagens aprovada." if ficha else ""),
+              f"Título da capa: {a.titulo_tela}. Objeto central: {a.objeto_central}.",
+              "Confira em cada cena: combina com o que é falado; personagens iguais à ficha e nomeados na 1ª aparição; "
+              "objeto central presente quando o roteiro pede; nada cortado, sobreposto ou fora do lugar; nenhum texto na "
+              "faixa da legenda (76% a 87% da altura); cenas diferentes entre si; capa com título grande na área segura "
+              "(20% a 80% da altura) e palavra-chave em laranja; última cena igual à capa (loop).", ""]
+    linhas += [f"{c.indice}. {c.tipo}: «{c.texto}»" for c in cortes]
+    linhas += ["", "Aprove só sem nenhum problema. Diga o número da cena e o que corrigir."]
+    imagens = [folha] + ([ficha] if ficha else [])
+    return Pedido(fixo=[REGRAS_CENAS], mensagem="\n".join(linhas), imagens=imagens, esquema=ESQUEMA_CONFERENCIA_CENAS,
+                  esforco="high", max_tokens=16000)
+
+
+def montar_folha_html(cortes: list[Corte], cenas: list[dict[str, Any]], css: str, colunas: int = 5,
+                      escala: float = 0.3) -> tuple[str, int, int]:
+    """Página com todas as cenas (miniaturas 720x1280) e o texto de cada uma. Devolve (html, largura, altura)."""
+    w, h = int(720 * escala), int(1280 * escala)
+    cel_h = h + 70
+    linhas = (len(cortes) + colunas - 1) // colunas
+    larg, alt = colunas * (w + 12) + 12, linhas * (cel_h + 12) + 12
+    por_inicio = {round(c["inicio"], 2): c for c in cenas}
+    celulas = []
+    for c in cortes:
+        cena = por_inicio.get(round(c.inicio_s, 2))
+        if cena is None:
+            miolo = '<div class="falta">sem cena</div>'
+        else:
+            miolo = (f'<div class="mini" style="transform:scale({escala})"><div id="root">'
+                     f'<div class="paper{" dark" if cena.get("dark") else ""}"></div>'
+                     f'<svg class="art" viewBox="0 0 720 1280">{cena["art"]}</svg>{cena["over"]}</div></div>')
+        celulas.append(f'<div class="cel"><div class="quadro" style="width:{w}px;height:{h}px">{miolo}'
+                       f'<div class="legenda"></div></div><p><b>{c.indice}</b> {c.inicio_s:.2f}s · '
+                       f'{html.escape(c.tipo if c.tipo != "narracao" else "")} {html.escape(c.texto[:70])}</p></div>')
+    pagina = f"""<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=League+Gothic&family=Inter:wght@400;900&display=block">
+<style>
+{css}
+body {{ margin:0; background:#d8cfb8; font-family:Inter, Helvetica, Arial, sans-serif; }}
+.grade {{ display:grid; grid-template-columns:repeat({colunas}, {w}px); gap:12px; padding:12px; }}
+.cel p {{ margin:4px 0 0; font-size:12px; line-height:1.25; height:58px; overflow:hidden; color:#221d19; }}
+.quadro {{ position:relative; overflow:hidden; border:2px solid #221d19; }}
+.mini {{ position:absolute; left:0; top:0; width:720px; height:1280px; transform-origin:0 0; }}
+.legenda {{ position:absolute; left:0; right:0; top:{0.77 * h:.0f}px; height:{0.1 * h:.0f}px; background:rgba(192,57,43,.18); }}
+.falta {{ color:#C0392B; font-weight:900; padding:20px; }}
+</style></head><body><div class="grade">{''.join(celulas)}</div></body></html>"""
+    return pagina, larg, alt
+
+
+def _problemas_estrutura(cortes: list[Corte], previa: dict[str, Any]) -> list[dict[str, Any]]:
+    if previa.get("erro"):
+        return [{"cena": -1, "problema": f"o build não rodou: {previa['erro']}"}]
+    problemas: list[dict[str, Any]] = []
+    inicios = [round(c["inicio"], 2) for c in previa["cenas"]]
+    sids = [c["sid"] for c in previa["cenas"]]
+    for c in cortes:
+        n = inicios.count(round(c.inicio_s, 2))
+        if n == 0:
+            problemas.append({"cena": c.indice, "problema": f"falta o add({c.indice}, ...)"})
+        elif n > 1:
+            problemas.append({"cena": c.indice, "problema": f"add({c.indice}, ...) aparece {n} vezes"})
+    for s in sorted({s for s in sids if sids.count(s) > 1}):
+        problemas.append({"cena": -1, "problema": f"o nome de cena '{s}' se repete"})
+    return problemas
+
+
+def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit | None = None,
+                conferir_visual: bool = True) -> ResultadoCenas:
+    projeto.pode_comecar("cenas")
+    if projeto.estado.etapas["narracao"].situacao not in ("aprovada", "pronta"):
+        raise ErroProjeto("As cenas seguem os tempos da narração, que ainda não foi feita.",
+                          "Mande a faixa de narração primeiro (fos narracao).")
+    kit = kit or Kit(config.pastas.kit)
+    pasta = projeto.pasta / "cenas"
+    pasta.mkdir(exist_ok=True)
+    sinc = json.loads((projeto.pasta / "audio" / "sincronia.json").read_text(encoding="utf-8"))
+    palavras = json.loads((projeto.pasta / "audio" / "palavras.json").read_text(encoding="utf-8"))
+    pers = json.loads((projeto.pasta / "personagens" / "personagens.json").read_text(encoding="utf-8"))
+    roteiro = projeto.roteiro()
+    cortes = montar_cortes(sinc, palavras, roteiro.parte_a.textos_tela_final)
+    numero = int(pers.get("numero") or kit.ultimo_numero() + 1)
+    arq_pers = pers.get("arquivo_codigo") or ""
+    codigo_pers = (projeto.pasta / "personagens" / arq_pers).read_text(encoding="utf-8") if arq_pers else ""
+    extras = {arq_pers: codigo_pers} if arq_pers else None
+    cabecalho = cabecalho_build(roteiro.titulo, numero, cortes, float(sinc["audio_s"]))
+    ficha = projeto.pasta / "personagens" / "ficha.png"
+    limite = max(1, config.geracao.max_regeracoes_por_cena)
+    gasto_inicial = cliente.gasto_usd
+    correcao, problemas, aprovado, obs, resumos = "", [], False, "", []
+    tentativa = 0
+    for tentativa in range(1, limite + 1):
+        projeto.log.info("cenas", f"Pedindo as {len(cortes)} cenas à IA (tentativa {tentativa} de {limite}).")
+        pedido = _pedido_cenas(kit, projeto, numero, cortes, cabecalho, pers, codigo_pers, correcao)
+        dados = cliente.pedir(pedido, usar_cache=not correcao).json()
+        codigo, obs, resumos = dados["codigo"], dados.get("observacoes", ""), dados.get("cenas", [])
+        (pasta / "build.py").write_text(cabecalho + codigo.rstrip() + "\n\nfinish()\n", encoding="utf-8")
+        problemas = [{"cena": -1, "problema": p} for p in conferir_codigo(codigo)]
+        if "finish(" in codigo:
+            problemas.append({"cena": -1, "problema": "não chame finish(); o Studio chama no fim"})
+        previa: dict[str, Any] = {"cenas": []}
+        if not problemas:
+            try:
+                previa = kit.previa_build(cabecalho, codigo, extras)
+            except ErroDesenho as e:
+                previa = {"erro": e.mensagem, "cenas": []}
+            problemas = _problemas_estrutura(cortes, previa)
+        if previa.get("cenas"):
+            pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa.get("css", ""))
+            (pasta / "folha.html").write_text(pagina, encoding="utf-8")
+        if not problemas and conferir_visual:
+            try:
+                png = para_png(pasta / "folha.html", pasta / "folha.png", larg, alt)
+                conf = cliente.pedir(_pedido_conferencia(projeto, cortes, png, ficha if ficha.exists() else None)).json()
+                problemas = [] if conf["aprovado"] else list(conf["problemas"])
+                aprovado = bool(conf["aprovado"]) and not problemas
+                projeto.log.info("cenas", f"Conferência visual: {conf['resumo']}")
+            except ErroRasterizar as e:
+                projeto.log.aviso("cenas", f"Sem conferência automática: {e.mensagem}")
+                problemas, aprovado = [], False
+                break
+        elif not problemas:
+            break
+        if aprovado:
+            break
+        correcao = "\n".join(f"- cena {p['cena']}: {p['problema']}" if p["cena"] >= 0 else f"- {p['problema']}" for p in problemas)
+        projeto.log.aviso("cenas", f"Tentativa {tentativa}: {len(problemas)} problema(s). " + correcao.replace("\n", " "))
+    custo = round(cliente.gasto_usd - gasto_inicial, 4)
+    r = ResultadoCenas(cortes=cortes, tentativas=tentativa, aprovado_pela_conferencia=aprovado, problemas=problemas,
+                       custo_usd=custo, observacoes=obs, resumos=resumos)
+    (pasta / "cenas.json").write_text(json.dumps(asdict(r), ensure_ascii=False, indent=1), encoding="utf-8")
+    projeto.estado.custos_estimados["cenas"] = round(projeto.estado.custos_estimados.get("cenas", 0) + custo, 4)
+    arquivos = [f"cenas/{n}" for n in ("folha.png", "folha.html", "build.py", "cenas.json") if (pasta / n).exists()]
+    if problemas:
+        projeto.marcar("cenas", "parada", f"Parei depois de {tentativa} tentativa(s): {len(problemas)} problema(s) nas cenas. "
+                       "Você decide.", arquivos)
+    else:
+        msg = "Cenas prontas e conferidas pela IA." if aprovado else "Cenas prontas (sem conferência automática)."
+        projeto.marcar("cenas", "pronta", f"{msg} {len(cortes)} cortes. Olhe a folha.png e aprove.", arquivos)
+        if projeto.estado.aprovar_tudo and aprovado:
+            projeto.aprovar("cenas", por="aprovar tudo")
+    projeto.salvar()
+    return r

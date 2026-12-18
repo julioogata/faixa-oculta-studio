@@ -45,6 +45,8 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("personagens", help="a IA desenha os personagens e monta a ficha para você aprovar")
     s.add_argument("projeto")
     s.add_argument("--numero", type=int, help="número do vídeo (sufixo das peças novas); padrão: o próximo")
+    s = sub.add_parser("cenas", help="a IA desenha uma cena por corte da narração e monta a folha para você aprovar")
+    s.add_argument("projeto")
     s = sub.add_parser("pacote", help="gera legenda, título, fontes e conferência do projeto")
     s.add_argument("projeto")
 
@@ -83,6 +85,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "personagens":
             r = servico.gerar_personagens(config, args.projeto, numero=args.numero)
+            _imprimir(r)
+            return 2 if r["situacao"] == "parada" else 0
+        elif args.comando == "cenas":
+            r = servico.gerar_cenas(config, args.projeto)
             _imprimir(r)
             return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "pacote":
