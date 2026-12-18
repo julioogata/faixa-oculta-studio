@@ -1,0 +1,18 @@
+# Copie para ~/.faixa-oculta-studio/config.toml e ajuste só o que precisar.
+# Tudo que ficar de fora usa o padrão do pacote da Faixa Oculta.
+
+[pastas]
+faixa_oculta = "~/Desktop/Skills Claudio/faixa-oculta"
+# projetos = "~/Desktop/Skills Claudio/faixa-oculta/studio-projetos"
+# kit = "~/Desktop/Skills Claudio/faixa-oculta/kit"
+
+[padrao]
+volume_musica = 18          # 0 a 100, sob a narração
+subida_musica_s = 3.0       # subida no payoff
+cena_max_s = 4.0            # nenhuma cena passa disso sem mudança visual
+palavras_por_segundo = 2.9  # para estimar tempos antes de existir áudio
+velocidade_voz_ia = 1.20
+velocidade_narracao_anexada = 1.0   # a sua gravação não é acelerada de novo
+
+[geracao]
+max_regeracoes_por_cena = 3

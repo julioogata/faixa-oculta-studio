@@ -1,0 +1,75 @@
+"""Comandos de terminal do Faixa Oculta Studio (``fos``)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from . import __version__, servico
+from .config import carregar
+from .diagnostico import diagnosticar, relatorio
+from .erros import ErroStudio
+
+
+def _imprimir(dados: object) -> None:
+    print(json.dumps(dados, ensure_ascii=False, indent=2))
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="fos", description="Faixa Oculta Studio: vídeos novos a partir de um roteiro.")
+    ap.add_argument("--versao", action="version", version=f"Faixa Oculta Studio {__version__}")
+    sub = ap.add_subparsers(dest="comando", required=True, metavar="comando")
+
+    sub.add_parser("diagnostico", help="confere o que está instalado, sem instalar nada")
+
+    s = sub.add_parser("novo", help="cria um projeto a partir de um arquivo de roteiro")
+    s.add_argument("arquivo", help="arquivo .txt ou .md com o roteiro A/B")
+
+    s = sub.add_parser("validar", help="confere o roteiro pelo checklist anti-flop")
+    s.add_argument("projeto")
+
+    s = sub.add_parser("aprovar", help="aprova uma etapa (ou 'tudo')")
+    s.add_argument("projeto")
+    s.add_argument("etapa", help="roteiro, validacao, personagens, cenas, narracao, video, pacote ou tudo")
+    s.add_argument("--excecao", action="append", default=[], help="item da validação aprovado como exceção")
+    s.add_argument("--motivo", default="")
+
+    s = sub.add_parser("status", help="mostra em que etapa o projeto está")
+    s.add_argument("projeto")
+
+    sub.add_parser("listar", help="lista os projetos")
+
+    args = ap.parse_args(argv)
+    try:
+        config = carregar()
+        if args.comando == "diagnostico":
+            itens = diagnosticar(config)
+            print(relatorio(itens))
+            return 0 if all(i.pronto or not i.obrigatorio for i in itens) else 1
+        if args.comando == "novo":
+            _imprimir(servico.enviar_roteiro(config, servico.ler_arquivo_roteiro(args.arquivo)))
+        elif args.comando == "validar":
+            r = servico.validar_padrao(config, args.projeto)
+            print(open(r["arquivos"]["validacao"], encoding="utf-8").read())
+            return 2 if r["situacao"] == "parada" else 0
+        elif args.comando == "aprovar":
+            _imprimir(servico.aprovar_etapa(config, args.projeto, args.etapa, args.excecao, args.motivo))
+        elif args.comando == "status":
+            from .projeto import Projeto
+
+            print(Projeto.abrir(config, args.projeto).status_texto())
+        elif args.comando == "listar":
+            projetos = servico.listar_projetos(config)
+            if not projetos:
+                print("Nenhum projeto ainda.")
+            for p in projetos:
+                print(f"{p['id']:<45} {p['etapa_atual']:<12} {p['titulo']}")
+        return 0
+    except ErroStudio as e:
+        print(f"Não deu certo: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

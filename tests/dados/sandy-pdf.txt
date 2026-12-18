@@ -1,0 +1,87 @@
+Roteiro — Sandy & Junior e a secretária
+eletrônica
+Padrão de imagem da Faixa Oculta, sem mudar estratégia: animação 2D desenhada à mão, fundo
+bege pautado, título na zona segura, karaoke, personagens nomeados, objeto visual único, loop,
+legenda SEO sem hashtags.
+Avaliação: 9/10 pelo fato, com alerta de saturação: o compositor Sergio Carrer (Feio) contou essa
+história no perfil dele em 17/12/2026 e viralizou com 1,53 milhão de plays em menos de 24h. O
+fato é forte, mas parte do público já viu. Crédito ao Feio na legenda é obrigatório. Não usar o
+áudio original da secretária eletrônica dele sem autorização; o payoff aqui é a animação da
+secretária tocando e a música licenciada subindo.
+Cuidados factuais:
+Fonte primária: relato do próprio Sergio Carrer (Feio), coautor, em 17/12/2026.
+Em 1997, Noely, mãe da Sandy, contou ao Feio que Sandy tinha sonhado e escrito um poema.
+Sandy mostrou a letra manuscrita, datada de novembro de 1997, e compôs a música com o
+Feio no MM Studios, em Campinas.
+Para não perder a melodia, Sandy ligou para a casa do Feio e cantou na secretária eletrônica,
+com ele tocando violão ao fundo.
+A música é "Olha o Que o Amor Me Faz", de Sandy & Junior, do álbum As Quatro Estações
+(1999).
+
+PARTE A — Gerador de vídeo
+Vídeo vertical 9:16, animação 2D desenhada à mão, contornos pretos grossos, personagens stick
+com traços reconhecíveis, cores chapadas, fundo bege de papel pautado. Título na zona segura
+central 3:4, visível no primeiro frame: "A SANDY CANTOU PRA SECRETÁRIA ELETRÔNICA", com
+SECRETÁRIA em laranja. Legendas karaoke embaixo, branco com contorno preto, palavra-chave
+em laranja. Personagens nomeados na primeira aparição: SANDY adolescente, cabelo comprido e
+microfone; JUNIOR, cabelo espetado; FEIO, barba e violão; NOELY, mãe da Sandy. Objeto visual
+único em todas as cenas: a secretária eletrônica antiga, com a fitinha girando. Corte visual a cada
+3–4 segundos.
+Cenas sincronizadas frase a frase:
+1. 0–3s, thumbnail: Sandy adolescente cantando num telefone fixo antigo; do outro lado, a
+secretária eletrônica gravando, luz vermelha acesa. Título já na tela.
+2. 3–8s: Sandy dormindo, balão de sonho com notas musicais e uma folha de papel; ela acorda
+e escreve correndo.
+
+3. 8–14s: Noely entregando a folha manuscrita ao Feio no estúdio, dedo na boca pedindo
+segredo.
+4. 14–20s: Sandy chegando animada com a folha datada de novembro de 1997; Feio lendo de
+olhos arregalados.
+5. 20–27s, gancho do meio: os dois compondo, Feio no violão, Sandy cantando; notas saindo da
+folha e virando música.
+6. 27–34s: Sandy ligando do estúdio para a casa do Feio; a secretária eletrônica atendendo
+sozinha e gravando a voz dela com o violão ao fundo.
+7. 34–42s: salto para 1999, Sandy & Junior no palco cantando para uma multidão; a secretária
+eletrônica pequena no canto da tela, fitinha girando.
+8. 42–50s, loop: volta à Sandy cantando no telefone fixo, exatamente o primeiro frame. Na tela,
+sem narração: "Manda pra quem cresceu com Sandy & Junior", "Qual música você quer na
+próxima? Pede nos comentários" e "Segue a Faixa Oculta".
+Música-tema "Olha o Que o Amor Me Faz" em volume 18 sob a narração; subir por 3 segundos na
+cena do palco. Se a plataforma silenciar a música embutida, exportar só narração e adicionar a
+faixa licenciada da biblioteca ao postar. Não usar o áudio original do Feio sem autorização dele.
+
+PARTE B — Narração e edição
+Narração limpa, bloco único para copiar e colar, velocidade 1,20x, alvo de 45–52 segundos:
+A Sandy gravou um hit de Sandy & Junior numa secretária eletrônica. Em 1997, ela teve um
+sonho, acordou e escreveu um poema. A mãe dela, Noely, mostrou a folha pro compositor Feio e
+pediu segredo. Sandy chegou ao estúdio animada, com a letra escrita à mão, e os dois
+compuseram a música juntos. Só que tinha um problema: como guardar aquela melodia nova? O
+Feio mandou a Sandy ligar pra casa dele, em Campinas. Ela cantou no telefone, ele tocou violão
+ao fundo, e a secretária eletrônica gravou tudo. Aquela gravação caseira virou Olha o Que o Amor
+Me Faz, um dos maiores hits de Sandy & Junior. Você já acordou com uma ideia e anotou
+correndo, ou deixou ela escapar?
+Conferência do padrão:
+Gancho 0–3s: fato impossível, sem contexto antes. Sim.
+Conflito concreto: guardar a melodia sem perder. Sim, leve — ponto fraco declarado.
+Gancho do meio: a ligação para a secretária. Sim.
+Virada com número: 1997, hit de Sandy & Junior. Sim.
+Pergunta final de identificação universal e binária. Sim.
+Destinatário nomeado, identidade na legenda, motor de pedidos e loop. Sim.
+Legenda SEO sem hashtags, com crédito ao Feio. Sim.
+Legenda SEO sem hashtags, pronta para colar:
+
+Você conhece a história real por trás de "Olha o Que o Amor Me Faz", de Sandy & Junior? A Sandy
+gravou esse hit numa secretária eletrônica, e o significado de "Olha o Que o Amor Me Faz"
+começa num sonho que ela teve em 1997. Na época, Sandy acordou de um sonho e escreveu um
+poema à mão. A mãe dela, Noely, mostrou a folha ao compositor Sergio Carrer, o Feio, e pediu
+segredo. No estúdio, Sandy e Feio compuseram a música juntos, mas precisavam guardar a
+melodia nova sem perder nada. E o detalhe que quase ninguém sabe: a solução foi Sandy ligar
+para a casa do Feio, em Campinas, e cantar no telefone enquanto ele tocava violão ao fundo. A
+secretária eletrônica gravou a primeira versão da música, que depois virou um dos maiores hits
+de Sandy & Junior no álbum As Quatro Estações, de 1999. Quem te apresentou a Sandy & Junior?
+Você já acordou com uma ideia e anotou correndo, ou deixou ela escapar? Comenta aqui. Manda
+pra quem cresceu cantando Sandy & Junior com você. Qual música você quer na próxima? Pede
+nos comentários, que eu credito quem pediu. Segue a Faixa Oculta para descobrir a história
+escondida por trás das músicas que você ama. Fonte: relato do compositor Sergio Carrer, o Feio,
+coautor da música.
+
