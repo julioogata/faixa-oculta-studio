@@ -2,6 +2,8 @@
 # para add(i, *molde(...)): uma linha por cena, montada só com peças do kit, sem IA e sem rede.
 # Fundo padrão: papel pautado bege. "raios_*" são os fundos de raios já usados nos vídeos publicados.
 # Os personagens entram por ator() (rosto da ficha aprovada), então a conferência de expressões vale igual.
+# Módulo 6: as posições saem de W, H e CHAO (fos_formato), então o mesmo molde recompõe a cena em 16:9, 1:1 e 4:5.
+# No 9:16 (720x1280, chão 905) os números são exatamente os do desenho aprovado.
 
 MOLDE_FUNDOS = {
     "pautado": None,
@@ -12,11 +14,21 @@ MOLDE_FUNDOS = {
 MOLDE_OBJETOS = ("disco", "ano", "ideia", "duvida", "fita", "notas")
 
 
+def _mk():
+    """Escala do formato em relação ao 9:16 (1 no 9:16; no deitado, um pouco maior para encher o quadro)."""
+    return min(H / 1280, W / 720) * (1.2 if W > H else 1)
+
+
+def _mpe(extra=175):
+    """Altura dos pés dos personagens (no 9:16: chão 905 + 175 = 1080)."""
+    return round(CHAO + extra * _mk())
+
+
 def _m_fundo(i, fundo):
     if fundo not in MOLDE_FUNDOS:
         raise ValueError(f"fundo fora dos moldes: {fundo}")
     cores = MOLDE_FUNDOS[fundo]
-    return floor(905) if cores is None else R(i, *cores)
+    return floor(CHAO) if cores is None else R(i, *cores)
 
 
 def _m_fundo_js(i, fundo, d):
@@ -30,7 +42,7 @@ def _m_sem_tags(t):
 def _m_carimbo(i, carimbo):
     if not carimbo:
         return ""
-    return cst(f"st{i}", carimbo, TOP, 130 if len(_m_sem_tags(carimbo)) <= 10 else 100)
+    return cst(f"st{i}", carimbo, TOP, round((130 if len(_m_sem_tags(carimbo)) <= 10 else 100) * _mk()))
 
 
 def _m_carimbo_js(i, carimbo, sid, quando):
@@ -43,25 +55,28 @@ def _m_ator(spec, pid, x, y, s, angulo_padrao="frente", **kw):
     """spec = (funcao, expressao) ou (funcao, expressao, angulo)."""
     funcao, expressao = spec[0], spec[1]
     angulo = spec[2] if len(spec) > 2 else angulo_padrao
-    return ator(funcao, pid, x, y, s, expressao, angulo, **kw)
+    return ator(funcao, pid, round(x), round(y), round(s, 3), expressao, angulo, **kw)
 
 
 def _m_vida(pid, expressao, d):
     """Mexe o personagem o tempo todo e termina no repouso."""
     js = osc(f"#{pid}-head", "y: -6", d, .9)
     if expressao in ("alegre", "surpresa"):
-        js += jump(pid, .05, 50 if expressao == "surpresa" else 30)
+        js += jump(pid, .05, round((50 if expressao == "surpresa" else 30) * _mk()))
     return js
 
 
-def _m_nome(i, k, nome, x, top=1130):
-    return tag(f"nm{i}{k}", nome, max(10, x - 80), top, "font-size:30px;") if nome else ""
+def _m_nome(i, k, nome, x, top=None):
+    if not nome:
+        return ""
+    top = max(_mpe(225), FOS_LEGENDA_FIM + 6) if top is None else top
+    return tag(f"nm{i}{k}", nome, max(10, round(x - 80 * _mk())), top, f"font-size:{round(30 * _mk())}px;")
 
 
-def _m_titulo_tamanho(titulo):
+def _m_titulo_tamanho(titulo, largura=640):
     linhas = [_m_sem_tags(l) for l in re.split(r"<br\s*/?>", titulo, flags=re.I)]
     maior = max((len(l) for l in linhas), default=1) or 1
-    return max(80, min(150, int(640 / (0.44 * maior))))
+    return max(round(80 * _mk()), min(round(150 * _mk()), int(largura / (0.44 * maior))))
 
 
 def m_capa(i, apelido, personagens, titulo, nomes=(), fundo="pautado"):
@@ -71,30 +86,45 @@ def m_capa(i, apelido, personagens, titulo, nomes=(), fundo="pautado"):
     nomes: nome de cada personagem (tag), na mesma ordem.
     """
     n = len(personagens)
-    xs = {1: (360,), 2: (210, 510), 3: (140, 360, 580)}[n] if n else ()
-    tam = _m_titulo_tamanho(titulo)
+    k = _mk()
     linhas = len(re.split(r"<br\s*/?>", titulo, flags=re.I))
-    fim_titulo = 256 + linhas * tam * 1.12  # o título fica entre 20% e 80% e as cabeças começam abaixo dele
-    s = min({1: .95, 2: .85, 3: .7}.get(n, 1.0), (1100 - fim_titulo - 24) / 565)
     arte = _m_fundo(i, fundo)
-    for k, (spec, x) in enumerate(zip(personagens, xs)):
-        arte += _m_ator(spec, f"cp{i}{k}", x, 1100, round(s, 3))
-    over = big(f"t{i}", titulo, 256, tam)
-    for k, (nome, x) in enumerate(zip(nomes, xs)):
-        over += _m_nome(i, k, nome, x)
-    vida = lambda d: _m_fundo_js(i, fundo, d) + "".join(osc(f"#cp{i}{k}-head", "y: -6", d, .9) for k in range(n))
+    pe = _mpe(195)
+    if W > H * 1.2:  # deitado: título à esquerda, bonecos à direita
+        tam = _m_titulo_tamanho(titulo, W * .46)
+        alto = linhas * tam * 1.12
+        topo = max(round(H * .2), round((H - alto) / 2))
+        over = big(f"t{i}", titulo, topo, tam, f"left:{round(W * .03)}px;right:{round(W * .5)}px;")
+        xs = {1: (.74,), 2: (.63, .86), 3: (.58, .74, .9)}.get(n, ())
+        xs = tuple(W * f for f in xs)
+        s = {1: 1.1, 2: 1.0, 3: .82}.get(n, 1.0) * k
+    else:
+        tam = _m_titulo_tamanho(titulo, W - 80)
+        topo = round(H * .2)
+        fim_titulo = topo + linhas * tam * 1.12  # o título fica entre 20% e 80% e as cabeças começam abaixo dele
+        xs = {1: (.5,), 2: (.29, .71), 3: (.19, .5, .81)}.get(n, ())
+        xs = tuple(W * f for f in xs)
+        s = min({1: .95, 2: .85, 3: .7}.get(n, 1.0) * max(k, W / 720 * .8), (pe - fim_titulo - 24) / 565)
+        over = big(f"t{i}", titulo, topo, tam)
+    for j, (spec, x) in enumerate(zip(personagens, xs)):
+        arte += _m_ator(spec, f"cp{i}{j}", x, pe, s)
+    for j, (nome, x) in enumerate(zip(nomes, xs)):
+        over += _m_nome(i, j, nome, x)
+    vida = lambda d: _m_fundo_js(i, fundo, d) + "".join(osc(f"#cp{i}{j}-head", "y: -6", d, .9) for j in range(n))
     return f"c{i}-{apelido}", arte, over, vida
 
 
 def m_personagem(i, apelido, spec, carimbo="", quando=None, nome="", fundo="pautado", objeto=None, **kw):
     """Um personagem falando com quem assiste (ou com um objeto ao lado, se objeto for dado)."""
     pid = f"p{i}"
+    k = _mk()
     if objeto:
-        arte = _m_fundo(i, fundo) + _m_ator(spec, pid, 220, 1080, .9, "tres_quartos", **kw) + _m_obj(i, objeto, 520, 640, .8)
-        x = 220
+        x = W * .31
+        arte = (_m_fundo(i, fundo) + _m_ator(spec, pid, x, _mpe(), .9 * k, "tres_quartos", **kw)
+                + _m_obj(i, objeto, W * .72, H * .5, .8 * k))
     else:
-        arte = _m_fundo(i, fundo) + _m_ator(spec, pid, 360, 1080, 1.0, **kw)
-        x = 360
+        x = W / 2
+        arte = _m_fundo(i, fundo) + _m_ator(spec, pid, x, _mpe(), 1.0 * k, **kw)
     sid = f"c{i}-{apelido}"
     over = _m_carimbo(i, carimbo) + _m_nome(i, 0, nome, x)
     js = lambda d: (_m_fundo_js(i, fundo, d) + _m_carimbo_js(i, carimbo, sid, quando) + _m_vida(pid, spec[1], d)
@@ -105,10 +135,12 @@ def m_personagem(i, apelido, spec, carimbo="", quando=None, nome="", fundo="paut
 def m_dupla(i, apelido, esquerda, direita, carimbo="", quando=None, nomes=(), fundo="pautado"):
     """Dois personagens um de frente para o outro (três-quartos; o da direita vira para a esquerda)."""
     a, b = f"p{i}a", f"p{i}b"
-    arte = (_m_fundo(i, fundo) + _m_ator(esquerda, a, 210, 1080, .88, "tres_quartos")
-            + _m_ator(direita, b, 510, 1080, .88, "tres_quartos", flip=True))
+    k = _mk()
+    xa, xb = W * .29, W * .71
+    arte = (_m_fundo(i, fundo) + _m_ator(esquerda, a, xa, _mpe(), .88 * k, "tres_quartos")
+            + _m_ator(direita, b, xb, _mpe(), .88 * k, "tres_quartos", flip=True))
     sid = f"c{i}-{apelido}"
-    over = _m_carimbo(i, carimbo) + "".join(_m_nome(i, k, n, x) for k, (n, x) in enumerate(zip(nomes, (210, 510))))
+    over = _m_carimbo(i, carimbo) + "".join(_m_nome(i, j, n, x) for j, (n, x) in enumerate(zip(nomes, (xa, xb))))
     js = lambda d: (_m_fundo_js(i, fundo, d) + _m_carimbo_js(i, carimbo, sid, quando)
                     + _m_vida(a, esquerda[1], d) + _m_vida(b, direita[1], d))
     return sid, arte, over, js
@@ -130,19 +162,21 @@ def _m_obj(i, objeto, x, y, s):
     elif tipo == "fita":
         svg = cassete(f"{p}k", 0, 0, s, -5, str(args[0] if args else ""))
     elif tipo == "notas":
-        svg = notas(f"{p}n", -40, 60)
+        svg = f'<g transform="scale({s:.3f})">' + notas(f"{p}n", -40, 60) + "</g>"
     else:
         raise ValueError(f"objeto fora dos moldes: {tipo}")
-    return f'<g transform="translate({x},{y})"><g id="{p}">{svg}</g></g>'
+    return f'<g transform="translate({round(x)},{round(y)})"><g id="{p}">{svg}</g></g>'
 
 
 def m_objeto(i, apelido, objeto, carimbo="", quando=None, fundo="pautado", spec=None):
     """O objeto central grande no meio da cena; com spec, um personagem pequeno olha para ele."""
     sid = f"c{i}-{apelido}"
+    k = _mk()
     if spec:
-        arte = _m_fundo(i, fundo) + _m_ator(spec, f"p{i}", 170, 1090, .72, "tres_quartos") + _m_obj(i, objeto, 470, 660, 1.0)
+        arte = (_m_fundo(i, fundo) + _m_ator(spec, f"p{i}", W * .24, _mpe(185), .72 * k, "tres_quartos")
+                + _m_obj(i, objeto, W * .65, H * .52, 1.0 * k))
     else:
-        arte = _m_fundo(i, fundo) + _m_obj(i, objeto, 360, 760 if objeto[0] == "ano" else 640, 1.15)
+        arte = _m_fundo(i, fundo) + _m_obj(i, objeto, W / 2, H * (.59 if objeto[0] == "ano" else .5), 1.15 * k)
     js = lambda d: (_m_fundo_js(i, fundo, d) + _m_carimbo_js(i, carimbo, sid, quando) + esc(f"#ob{i}", .08)
                     + osc(f"#ob{i}", "y: -16", d, .8) + (_m_vida(f"p{i}", spec[1], d) if spec else ""))
     return sid, arte, _m_carimbo(i, carimbo), js
@@ -151,8 +185,10 @@ def m_objeto(i, apelido, objeto, carimbo="", quando=None, fundo="pautado", spec=
 def m_tela_final(i, apelido, linhas, spec=None, fundo="pautado"):
     """Tela final: as chamadas na tela (nunca na narração), uma por linha, e um personagem acenando."""
     sid = f"c{i}-{apelido}"
-    arte = _m_fundo(i, fundo) + (_m_ator(spec, f"p{i}", 360, 1250, .8, arm_r=(-150, None)) if spec else "")
-    over = "".join(STAMPC(f"tf{i}{k}", l, 300 + 170 * k, 96 if len(_m_sem_tags(l)) <= 14 else 74) for k, l in enumerate(linhas))
-    js = lambda d: (_m_fundo_js(i, fundo, d) + "".join(pop(f"#tf{i}{k}", round(.05 + .25 * k, 2)) for k in range(len(linhas)))
+    k = _mk()
+    arte = _m_fundo(i, fundo) + (_m_ator(spec, f"p{i}", W / 2, _mpe(345), .8 * k, arm_r=(-150, None)) if spec else "")
+    over = "".join(STAMPC(f"tf{i}{j}", l, round(H * .234 + 170 * k * j), round((96 if len(_m_sem_tags(l)) <= 14 else 74) * k))
+                   for j, l in enumerate(linhas))
+    js = lambda d: (_m_fundo_js(i, fundo, d) + "".join(pop(f"#tf{i}{j}", round(.05 + .25 * j, 2)) for j in range(len(linhas)))
                     + (_m_vida(f"p{i}", spec[1], d) if spec else ""))
     return sid, arte, over, js

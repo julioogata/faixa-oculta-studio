@@ -107,3 +107,31 @@ def test_moldes_locais_no_kit_real(saida: Path):
     pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa["css"], colunas=4, escala=0.5, plano=plano)
     (saida / "modulo5-moldes.html").write_text(pagina, encoding="utf-8")
     assert para_png(saida / "modulo5-moldes.html", saida / "modulo5-moldes.png", larg, alt).stat().st_size > 50_000
+
+
+@pytest.mark.parametrize("formato", ["youtube", "quadrado", "feed45"])
+def test_formatos_recompostos_no_kit_real(saida: Path, formato: str):
+    """Módulo 6: as mesmas cenas dos moldes recompostas em 16:9, 1:1 e 4:5 passam na medição do formato."""
+    from faixa_oculta_studio.desenho.cenas import ler_resposta, montar_codigo
+    from faixa_oculta_studio.desenho.formatos import LAYOUTS
+    from faixa_oculta_studio.desenho.medir import conferir_cenas
+    from faixa_oculta_studio.desenho.moldes import rascunho_por_moldes
+
+    kit = Kit(Path(KIT).expanduser())
+    lay = LAYOUTS[formato]
+    textos = [("", "capa"), ("Em 1997 a Sandy acordou com uma música", "narracao"),
+              ("Noely e o Feio guardaram o segredo", "narracao"), ("Virou hit no Brasil inteiro", "narracao"),
+              ("O Junior teve uma ideia", "narracao"), ("SEGUE A FAIXA", "tela_final"), ("", "loop")]
+    cortes = [Corte(i, i * 2.0, i * 2.0 + 2.0, t, tipo) for i, (t, tipo) in enumerate(textos)]
+    pers = [{"funcao": f, "nome": f.capitalize()} for f in ("sandy", "noely", "feio", "junior")]
+    estado = ler_resposta(rascunho_por_moldes(cortes, pers, "A Sandy cantou pra secretária eletrônica", ["SECRETÁRIA"]),
+                          None, len(cortes))
+    cab = cabecalho_build("Teste do módulo 6", 999, cortes, 12.0, formato)
+    codigo, _ = montar_codigo(estado, cab.count("\n"))
+    previa = kit.previa_build(cab, codigo)
+    assert "erro" not in previa, previa.get("erro")
+    assert f'viewBox="0 0 {lay.largura} {lay.altura}"' in previa["css"] or f"width:{lay.largura}px" in previa["css"]
+    assert conferir_cenas(cortes, previa, lay) == []
+    pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa["css"], colunas=4, escala=0.4, lay=lay)
+    (saida / f"modulo6-{formato}.html").write_text(pagina, encoding="utf-8")
+    assert para_png(saida / f"modulo6-{formato}.html", saida / f"modulo6-{formato}.png", larg, alt).stat().st_size > 50_000

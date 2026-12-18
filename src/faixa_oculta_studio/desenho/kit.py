@@ -234,6 +234,7 @@ try:
     for (_sid, _ini, _d), _c in zip(S, _cenas):
         _c["inicio"] = _ini
     _saida["cenas"] = _cenas
+    _saida["css"] = globals().get("CSS", "")  # depois do build: fos_formato() ajusta o tamanho
 except Exception as _e:
     _tb = traceback.extract_tb(_e.__traceback__)
     _linha = [f.lineno for f in _tb if f.filename == "build.py"]

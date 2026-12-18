@@ -27,6 +27,7 @@ from ..config import Config
 from ..erros import ErroProjeto
 from ..ia import ClienteBase, Pedido
 from ..projeto import Projeto
+from .formatos import LAYOUTS, Layout, regras_do_formato
 from .kit import ErroDesenho, Kit, conferir_codigo
 from .personagens import EXPRESSOES
 from .rasterizar import ErroRasterizar, para_png
@@ -161,14 +162,15 @@ def montar_cortes(sincronia: dict[str, Any], palavras: list[dict[str, Any]], tex
     return cortes
 
 
-def cabecalho_build(titulo: str, numero: int, cortes: list[Corte], audio_s: float) -> str:
+def cabecalho_build(titulo: str, numero: int, cortes: list[Corte], audio_s: float, formato: str = "reels") -> str:
     t = [c.inicio_s for c in cortes] + [cortes[-1].fim_s]
     return (f'#!/usr/bin/env python3\n"""Faixa Oculta #{numero}: {titulo}. Gerado pelo Faixa Oculta Studio a partir do roteiro aprovado.\n'
             f'Personagens novos em personagens{numero}.py (nesta pasta). Rode: python3 build.py"""\n'
             "import os, math, re\n"
             "HERE = os.path.dirname(os.path.abspath(__file__))\n"
             'exec(open(os.path.join(HERE, "..", "kit", "carregar.py")).read())\n\n'
-            f"AUDIO = {audio_s:.2f}\nDUR = {t[-1]:.2f}\nT = [{', '.join(f'{x:.2f}' for x in t)}]\n\n")
+            + (f'fos_formato("{formato}")  # Studio: recomposição para outro formato (módulo 6)\n' if formato != "reels" else "")
+            + f"AUDIO = {audio_s:.2f}\nDUR = {t[-1]:.2f}\nT = [{', '.join(f'{x:.2f}' for x in t)}]\n\n")
 
 
 def _pedido_cenas(kit: Kit, projeto: Projeto, numero: int, cortes: list[Corte], cabecalho: str,
@@ -203,9 +205,19 @@ def _pedido_cenas(kit: Kit, projeto: Projeto, numero: int, cortes: list[Corte], 
                    "Deixe 'comum' vazio para manter o atual (se mudar, mande o comum inteiro e confira as outras cenas)."]
     elif correcao:
         linhas += ["", "A versão anterior teve estes problemas. Corrija todos e devolva tudo de novo:", correcao]
+    formato = formato_do_cabecalho(cabecalho)
+    if formato != "reels" and not refazer:
+        base = projeto.pasta / "cenas" / "estado.json"
+        if base.exists():
+            ref = json.loads(base.read_text(encoding="utf-8"))
+            linhas += ["", "Cenas 9:16 APROVADAS pelo Julio (recomponha cada uma para este formato):", "```python",
+                       ref.get("comum", "").rstrip()] + [ref["blocos"][k].strip() for k in sorted(ref.get("blocos", {}), key=int)] + ["```"]
+            linhas += ["Plano de expressões aprovado (mantenha):"] + [
+                f"{k}: " + ", ".join(f"{x['funcao']} {x['pid']} {x['expressao']} {x['angulo']}" for x in v.get("personagens", []))
+                for k, v in sorted(ref.get("plano", {}).items(), key=lambda kv: int(kv[0]))]
     from .moldes import CATALOGO_MOLDES
 
-    fixo = [REGRAS_CENAS, CATALOGO_MOLDES, "CATÁLOGO DO KIT (uma linha por peça):\n\n" + kit.catalogo(),
+    fixo = [REGRAS_CENAS + ("\n" + regras_do_formato(LAYOUTS[formato]) if formato != "reels" else ""), CATALOGO_MOLDES, "CATÁLOGO DO KIT (uma linha por peça):\n\n" + kit.catalogo(),
             "MODELO DO build.py:\n\n```python\n" + kit.modelo_build() + "\n```",
             "EXEMPLO (build.py do vídeo mais recente):\n\n```python\n" + kit.exemplo_build() + "\n```"]
     if codigo_personagens and not refazer:
@@ -230,9 +242,14 @@ def _pedido_conferencia(projeto: Projeto, cortes: list[Corte], folha: Path, fich
 
 
 def montar_folha_html(cortes: list[Corte], cenas: list[dict[str, Any]], css: str, colunas: int = 5,
-                      escala: float = 0.3, plano: list[dict[str, Any]] | None = None) -> tuple[str, int, int]:
-    """Página com todas as cenas (miniaturas 720x1280) e o texto de cada uma. Devolve (html, largura, altura)."""
-    w, h = int(720 * escala), int(1280 * escala)
+                      escala: float = 0.3, plano: list[dict[str, Any]] | None = None,
+                      lay: Layout | None = None) -> tuple[str, int, int]:
+    """Página com todas as cenas (miniaturas no tamanho do formato) e o texto de cada uma. Devolve (html, largura, altura)."""
+    lay = lay or LAYOUTS["reels"]
+    if lay.largura > lay.altura:
+        escala, colunas = escala * 0.75, max(2, colunas - 2)
+    W, H = lay.largura, lay.altura
+    w, h = int(W * escala), int(H * escala)
     cel_h = h + 90
     rostos = {int(c.get("indice", -1)): ", ".join(f"{p['funcao']} {p['expressao']}{' 3/4' if p['angulo'] == 'tres_quartos' else ''}"
                                                   for p in c.get("personagens", [])) for c in (plano or [])}
@@ -247,7 +264,7 @@ def montar_folha_html(cortes: list[Corte], cenas: list[dict[str, Any]], css: str
         else:
             miolo = (f'<div class="mini" style="transform:scale({escala})"><div id="root">'
                      f'<div class="paper{" dark" if cena.get("dark") else ""}"></div>'
-                     f'<svg class="art" viewBox="0 0 720 1280">{cena["art"]}</svg>{cena["over"]}</div></div>')
+                     f'<svg class="art" viewBox="0 0 {W} {H}">{cena["art"]}</svg>{cena["over"]}</div></div>')
         celulas.append(f'<div class="cel"><div class="quadro" style="width:{w}px;height:{h}px">{miolo}'
                        f'<div class="legenda"></div></div><p><b>{c.indice}</b> {c.inicio_s:.2f}s · '
                        f'{html.escape(c.tipo if c.tipo != "narracao" else "")} {html.escape(c.texto[:70])}'
@@ -261,8 +278,9 @@ body {{ margin:0; background:#d8cfb8; font-family:Inter, Helvetica, Arial, sans-
 .cel p {{ margin:4px 0 0; font-size:12px; line-height:1.25; height:76px; overflow:hidden; color:#221d19; }}
 .cel p i {{ color:#7a4a1c; }}
 .quadro {{ position:relative; overflow:hidden; border:2px solid #221d19; }}
-.mini {{ position:absolute; left:0; top:0; width:720px; height:1280px; transform-origin:0 0; }}
-.legenda {{ position:absolute; left:0; right:0; top:{0.77 * h:.0f}px; height:{0.1 * h:.0f}px; background:rgba(192,57,43,.18); }}
+.mini {{ position:absolute; left:0; top:0; width:{W}px; height:{H}px; transform-origin:0 0; }}
+.mini svg.art {{ width:{W}px; height:{H}px; }}
+.legenda {{ position:absolute; left:0; right:0; top:{lay.legenda[0] * escala:.0f}px; height:{(lay.legenda[1] - lay.legenda[0]) * escala:.0f}px; background:rgba(192,57,43,.18); }}
 .falta {{ color:#C0392B; font-weight:900; padding:20px; }}
 </style></head><body><div class="grade">{''.join(celulas)}</div></body></html>"""
     return pagina, larg, alt
@@ -345,15 +363,31 @@ class ContextoCenas:
     extras: dict[str, str] | None
     cabecalho: str
     ficha: Path
+    lay: Layout = LAYOUTS["reels"]
 
 
-def preparar_cenas(config: Config, projeto: Projeto, kit: Kit) -> ContextoCenas:
-    projeto.pode_comecar("cenas")
+def formato_do_cabecalho(cabecalho: str) -> str:
+    m = re.search(r'^fos_formato\("(\w+)"\)', cabecalho, re.M)
+    return m.group(1) if m else "reels"
+
+
+def pasta_do_formato(projeto: Projeto, formato: str = "reels") -> Path:
+    return projeto.pasta / "cenas" if formato == "reels" else projeto.pasta / "cenas" / "formatos" / formato
+
+
+def preparar_cenas(config: Config, projeto: Projeto, kit: Kit, formato: str = "reels") -> ContextoCenas:
+    if formato not in LAYOUTS:
+        raise ErroProjeto(f"Formato desconhecido: {formato}.", f"Os formatos são: {', '.join(LAYOUTS)}.")
+    if formato == "reels":
+        projeto.pode_comecar("cenas")
+    elif projeto.estado.etapas["cenas"].situacao != "aprovada":
+        raise ErroProjeto("Os outros formatos recompõem as cenas do 9:16 aprovadas, e elas ainda não foram aprovadas.",
+                          f"Aprove as cenas primeiro: fos aprovar {projeto.id} cenas")
     if projeto.estado.etapas["narracao"].situacao not in ("aprovada", "pronta"):
         raise ErroProjeto("As cenas seguem os tempos da narração, que ainda não foi feita.",
                           "Mande a faixa de narração primeiro (fos narracao).")
-    pasta = projeto.pasta / "cenas"
-    pasta.mkdir(exist_ok=True)
+    pasta = pasta_do_formato(projeto, formato)
+    pasta.mkdir(parents=True, exist_ok=True)
     sinc = json.loads((projeto.pasta / "audio" / "sincronia.json").read_text(encoding="utf-8"))
     palavras = json.loads((projeto.pasta / "audio" / "palavras.json").read_text(encoding="utf-8"))
     pers = json.loads((projeto.pasta / "personagens" / "personagens.json").read_text(encoding="utf-8"))
@@ -365,15 +399,15 @@ def preparar_cenas(config: Config, projeto: Projeto, kit: Kit) -> ContextoCenas:
     extras = {a.name: a.read_text(encoding="utf-8") for a in sorted((projeto.pasta / "personagens").glob("personagens*.py"))}
     return ContextoCenas(pasta=pasta, cortes=cortes, numero=numero, personagens=pers, codigo_personagens=codigo_pers,
                          extras=extras or None,
-                         cabecalho=cabecalho_build(roteiro.titulo, numero, cortes, float(sinc["audio_s"])),
-                         ficha=projeto.pasta / "personagens" / "ficha.png")
+                         cabecalho=cabecalho_build(roteiro.titulo, numero, cortes, float(sinc["audio_s"]), formato),
+                         ficha=projeto.pasta / "personagens" / "ficha.png", lay=LAYOUTS[formato])
 
 
-def pedido_cenas(config: Config, projeto: Projeto, kit: Kit | None = None) -> Pedido:
+def pedido_cenas(config: Config, projeto: Projeto, kit: Kit | None = None, formato: str = "reels") -> Pedido:
     kit = kit or Kit(config.pastas.kit)
     from ..cache import cenas_reaproveitaveis
 
-    c = preparar_cenas(config, projeto, kit)
+    c = preparar_cenas(config, projeto, kit, formato)
     reuso, refazer = cenas_reaproveitaveis(c.pasta, c.cortes)
     if reuso is not None and refazer:  # só as cenas cuja fala mudou
         return _pedido_cenas(kit, projeto, c.numero, c.cortes, c.cabecalho, c.personagens, c.codigo_personagens,
@@ -420,12 +454,13 @@ def _cena_da_linha(erro: str, trechos: list[tuple[int, int, int]]) -> int:
 
 
 def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit | None = None,
-                conferir_visual: bool = True, limite: int | None = None, medir_layout: bool = True) -> ResultadoCenas:
+                conferir_visual: bool = True, limite: int | None = None, medir_layout: bool = True,
+                formato: str = "reels") -> ResultadoCenas:
     """Gera as cenas e confere cena a cena; quando só algumas falham, pede de novo só essas."""
     from .medir import conferir_cenas
 
     kit = kit or Kit(config.pastas.kit)
-    ctx = preparar_cenas(config, projeto, kit)
+    ctx = preparar_cenas(config, projeto, kit, formato)
     pasta, cortes, numero, cabecalho, ficha, extras = ctx.pasta, ctx.cortes, ctx.numero, ctx.cabecalho, ctx.ficha, ctx.extras
     pers, codigo_pers = ctx.personagens, ctx.codigo_personagens
     limite = limite or max(1, config.geracao.max_regeracoes_por_cena) + 1
@@ -483,11 +518,11 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
             problemas, avisos = conferir_expressoes(cortes, resumos, previa, aprovados)
         if not problemas and medir_layout:
             try:
-                problemas = conferir_cenas(cortes, previa)
+                problemas = conferir_cenas(cortes, previa, ctx.lay)
             except ErroRasterizar as e:
                 projeto.log.aviso("cenas", f"Sem medição automática do layout: {e.mensagem}")
         if previa.get("cenas"):
-            pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa.get("css", ""), plano=resumos)
+            pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa.get("css", ""), plano=resumos, lay=ctx.lay)
             (pasta / "folha.html").write_text(pagina, encoding="utf-8")
             (pasta / "folha.json").write_text(json.dumps([larg, alt]), encoding="utf-8")
         if not problemas and ja_aprovadas:
@@ -535,8 +570,14 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
         encoding="utf-8")
     (pasta / "cenas.json").write_text(json.dumps(asdict(r), ensure_ascii=False, indent=1), encoding="utf-8")
     projeto.estado.custos_estimados["cenas"] = round(projeto.estado.custos_estimados.get("cenas", 0) + custo, 4)
-    arquivos = [f"cenas/{n}" for n in ("folha.png", "folha.html", "build.py", "cenas.json", "expressoes.json")
+    rel = pasta.relative_to(projeto.pasta).as_posix()
+    arquivos = [f"{rel}/{n}" for n in ("folha.png", "folha.html", "build.py", "cenas.json", "expressoes.json")
                 if (pasta / n).exists()]
+    if formato != "reels":  # o 9:16 já foi aprovado; o formato extra vai junto na montagem e você aprova o vídeo
+        situacao = "com problemas" if problemas else "pronto"
+        projeto.log.info("cenas", f"Formato {ctx.lay.descricao}: {situacao} ({len(cortes)} cortes). Folha em {rel}/folha.png.")
+        projeto.salvar()
+        return r
     if problemas:
         quais = f" Refazer só as cenas {r.refazer}." if r.refazer else ""
         projeto.marcar("cenas", "parada", f"Parei depois de {tentativa} tentativa(s): {len(problemas)} problema(s) nas cenas."

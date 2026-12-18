@@ -115,11 +115,12 @@ def criar_servidor() -> Any:
 
     @mcp.tool()
     @_seguro
-    def gerar_cenas(projeto: str, moldes: bool = False) -> dict:
+    def gerar_cenas(projeto: str, moldes: bool = False, formato: str = "reels") -> dict:
         """Gera uma cena por corte da narração (frase e respiração) com as peças do kit, monta a folha de conferência
         e confere, refazendo só as cenas que falharem. Pela assinatura devolve o pedido para você desenhar (pode usar
-        os moldes m_* numa linha por cena). moldes=True monta um rascunho só com os moldes locais, sem IA e sem custo."""
-        return servico.gerar_cenas(carregar(), projeto, moldes=moldes)
+        os moldes m_* numa linha por cena). moldes=True monta um rascunho só com os moldes locais, sem IA e sem custo.
+        formato="youtube" (16:9), "quadrado" (1:1) ou "feed45" (4:5): recompõe as cenas 9:16 já aprovadas nesse quadro."""
+        return servico.gerar_cenas(carregar(), projeto, moldes=moldes, formato=formato)
 
     @mcp.tool()
     def entregar_personagens(projeto: str, resposta: str) -> list:
@@ -128,10 +129,11 @@ def criar_servidor() -> Any:
         return _com_imagem(_seguro(servico.entregar_desenho)(carregar(), projeto, "personagens", resposta))
 
     @mcp.tool()
-    def entregar_cenas(projeto: str, resposta: str) -> list:
+    def entregar_cenas(projeto: str, resposta: str, formato: str = "reels") -> list:
         """Entrega as cenas que você escreveu (JSON com o código do build.py, no formato pedido por gerar_cenas).
-        Devolve os problemas encontrados e a imagem da folha com todas as cenas para você conferir."""
-        return _com_imagem(_seguro(servico.entregar_desenho)(carregar(), projeto, "cenas", resposta))
+        Devolve os problemas encontrados e a imagem da folha com todas as cenas para você conferir.
+        formato: o mesmo pedido em gerar_cenas (reels, youtube, quadrado ou feed45)."""
+        return _com_imagem(_seguro(servico.entregar_desenho)(carregar(), projeto, "cenas", resposta, formato))
 
     @mcp.tool()
     @_seguro

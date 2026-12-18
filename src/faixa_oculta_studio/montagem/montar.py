@@ -39,6 +39,7 @@ class ResultadoVideo:
     duracao_s: float = 0.0
     lufs_final: float | None = None
     avisos: list[str] = field(default_factory=list)
+    outros_formatos: dict[str, str] = field(default_factory=dict)  # módulo 6: formato -> vídeo final
 
 
 def achar_musica(projeto: Projeto, caminho: str | None) -> Path | None:
@@ -54,18 +55,26 @@ def achar_musica(projeto: Projeto, caminho: str | None) -> Path | None:
     return None
 
 
-def preparar_composicao(config: Config, projeto: Projeto) -> Path:
-    """Cria video/composicao (a pasta que o HyperFrames renderiza) e roda o build.py."""
+def preparar_composicao(config: Config, projeto: Projeto, formato: str = "reels") -> Path:
+    """Cria video/composicao (a pasta que o HyperFrames renderiza) e roda o build.py.
+
+    Outros formatos: video/composicao-<formato>, com o build recomposto de cenas/formatos/<formato>.
+    """
+    from ..desenho.cenas import pasta_do_formato
+    from ..desenho.formatos import LAYOUTS, ajustar_legendas
+
     base = projeto.pasta / "video"
-    pasta = base / "composicao"
+    pasta = base / ("composicao" if formato == "reels" else f"composicao-{formato}")
     (pasta / "assets").mkdir(parents=True, exist_ok=True)
     (pasta / "compositions").mkdir(exist_ok=True)
     atalho = base / "kit"
     if not atalho.exists():
         os.symlink(Path(config.pastas.kit).expanduser(), atalho, target_is_directory=True)
-    build = projeto.pasta / "cenas" / "build.py"
+    build = pasta_do_formato(projeto, formato) / "build.py"
     if not build.exists():
-        raise ErroProjeto("Não achei o build.py das cenas.", "Gere e aprove as cenas antes de montar o vídeo.")
+        raise ErroProjeto("Não achei o build.py das cenas" + (f" no formato {formato}." if formato != "reels" else "."),
+                          "Gere e aprove as cenas antes de montar o vídeo." if formato == "reels"
+                          else f"Gere as cenas desse formato: fos cenas {projeto.id} --formato {formato}")
     shutil.copyfile(build, pasta / "build.py")
     for arq in (projeto.pasta / "personagens").glob("personagens*.py"):
         shutil.copyfile(arq, pasta / arq.name)
@@ -82,6 +91,7 @@ def preparar_composicao(config: Config, projeto: Projeto) -> Path:
             shutil.copyfile(kit / nome, pasta / nome)
     (pasta / "meta.json").write_text(json.dumps({"id": projeto.id, "name": projeto.id}), encoding="utf-8")
     projeto.log.info("video", rodar_build(pasta))
+    ajustar_legendas(pasta, LAYOUTS[formato])
     return pasta
 
 
@@ -112,9 +122,6 @@ def montar_video(config: Config, projeto: Projeto, musica: str | None = None, pe
     pasta_video.mkdir(exist_ok=True)
     r = ResultadoVideo()
     formatos = [f for f in projeto.estado.formatos if f in FORMATOS] or ["reels"]
-    if formatos != ["reels"]:
-        r.avisos.append("Por enquanto só sai o 9:16 (Reels/TikTok/Shorts). Os outros formatos precisam recompor as "
-                        "cenas, e isso ainda não está pronto; não vou esticar a imagem.")
     trilha = achar_musica(projeto, musica)
     composicao = preparar_composicao(config, projeto)
     numero = _numero_do_build(composicao / "build.py")
@@ -124,6 +131,7 @@ def montar_video(config: Config, projeto: Projeto, musica: str | None = None, pe
     r.so_narracao = str(so_narracao)
     r.duracao_s = round(duracao(so_narracao), 2)
     final = so_narracao
+    mix = None
     if trilha is None:
         r.avisos.append("Sem música-tema: ponha o arquivo como musica.mp3 na pasta do projeto (ou passe o caminho) "
                         "e monte de novo. Por enquanto só existe a versão com narração.")
@@ -133,13 +141,28 @@ def montar_video(config: Config, projeto: Projeto, musica: str | None = None, pe
         subidas = achar_subidas(roteiro, float(sinc["audio_s"]), config.padrao.subida_musica_s)
         if roteiro.parte_a.subida_musica and not subidas:
             r.avisos.append(f"Não achei onde subir a música ('{roteiro.parte_a.subida_musica}'); ficou no volume {volume}.")
-        final = mixar(so_narracao, trilha, pasta_video / f"{nome}.mp4", volume=volume, subidas=subidas)
+        mix = dict(volume=volume, subidas=subidas)
+        final = mixar(so_narracao, trilha, pasta_video / f"{nome}.mp4", **mix)
+    for f in formatos:  # módulo 6: cada formato com as próprias cenas recompostas
+        if f == "reels":
+            continue
+        try:
+            comp = preparar_composicao(config, projeto, f)
+        except ErroProjeto as e:
+            r.avisos.append(f"{FORMATOS[f].nome}: {e.mensagem} {e.o_que_fazer}")
+            continue
+        projeto.log.info("video", f"Renderizando {FORMATOS[f].nome}.")
+        so = render(comp, pasta_video / f"{nome}-{f}-so-narracao.mp4", FORMATOS[f], permitir_baixar)
+        fin = mixar(so, trilha, pasta_video / f"{nome}-{f}.mp4", **mix) if mix else so
+        capa(fin, pasta_video / f"capa-{f}.png")
+        r.outros_formatos[f] = str(fin)
     r.final = str(final)
     r.capa = str(capa(final, pasta_video / "capa.png"))
     r.leve = str(versao_leve(final, pasta_video / "leve" / f"{nome}.mp4"))
     r.lufs_final = lufs(final)
     (pasta_video / "video.json").write_text(json.dumps(asdict(r), ensure_ascii=False, indent=1), encoding="utf-8")
-    arquivos = [str(Path(a).relative_to(projeto.pasta)) for a in (r.final, r.so_narracao, r.leve, r.capa) if a]
+    arquivos = [str(Path(a).relative_to(projeto.pasta)) for a in (r.final, r.so_narracao, r.leve, r.capa,
+                                                                *r.outros_formatos.values()) if a]
     arquivos = list(dict.fromkeys(arquivos))
     msg = f"Vídeo pronto: {r.duracao_s:.1f} s" + (f", {r.lufs_final:.1f} LUFS" if r.lufs_final is not None else "")
     if r.avisos:

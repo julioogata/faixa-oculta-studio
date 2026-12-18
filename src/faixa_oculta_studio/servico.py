@@ -191,19 +191,19 @@ def _pedido_em_texto(pedido: Any) -> str:
     return "\n\n---\n\n".join([*pedido.fixo, "PEDIDO\n\n" + pedido.mensagem])
 
 
-def pedido_de_desenho(config: Config, projeto_id: str, etapa: str) -> dict[str, Any]:
-    from .desenho.cenas import pedido_cenas
+def pedido_de_desenho(config: Config, projeto_id: str, etapa: str, formato: str = "reels") -> dict[str, Any]:
+    from .desenho.cenas import pasta_do_formato, pedido_cenas
     from .desenho.personagens import pedido_personagens
 
     p = Projeto.abrir(config, projeto_id)
     p.pode_comecar(etapa)
-    pasta = p.pasta / etapa
-    pasta.mkdir(exist_ok=True)
+    pasta = pasta_do_formato(p, formato) if etapa == "cenas" else p.pasta / etapa
+    pasta.mkdir(parents=True, exist_ok=True)
     if etapa == "personagens":
         pedido, numero = pedido_personagens(config, p)
         (pasta / "numero.txt").write_text(str(numero), encoding="utf-8")
     else:
-        pedido = pedido_cenas(config, p)
+        pedido = pedido_cenas(config, p, formato=formato)
     texto = _pedido_em_texto(pedido)
     (pasta / "pedido.md").write_text(texto, encoding="utf-8")
     (pasta / "formato.json").write_text(json.dumps(pedido.esquema, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -211,9 +211,11 @@ def pedido_de_desenho(config: Config, projeto_id: str, etapa: str) -> dict[str, 
         "projeto": p.id,
         "situacao": "aguardando_desenho",
         "etapa": etapa,
+        "formato": formato,
         "instrucoes": texto,
         "formato_da_resposta": pedido.esquema,
-        "como_entregar": f"Escreva a resposta como um JSON nesse formato e chame entregar_{etapa}(projeto, resposta). "
+        "como_entregar": f"Escreva a resposta como um JSON nesse formato e chame entregar_{etapa}(projeto, resposta"
+                         + (f', formato="{formato}"' if formato != "reels" else "") + "). "
                          "O Studio confere, desenha e devolve a imagem para você olhar e corrigir.",
         "arquivos": {"pedido.md": str(pasta / "pedido.md")},
     }
@@ -240,16 +242,18 @@ def _contar_tentativa(pasta: Path) -> int:
     return n
 
 
-def entregar_desenho(config: Config, projeto_id: str, etapa: str, resposta: str | dict) -> dict[str, Any]:
+def entregar_desenho(config: Config, projeto_id: str, etapa: str, resposta: str | dict,
+                     formato: str = "reels") -> dict[str, Any]:
     """Recebe o desenho do Claude da assinatura, confere, monta a imagem e diz o que corrigir."""
     from .desenho.cenas import gerar_cenas as _cenas
+    from .desenho.cenas import pasta_do_formato
     from .desenho.personagens import gerar_personagens as _pers
     from .desenho.rasterizar import ErroRasterizar, para_png
     from .ia import ClienteGravado
 
     p = Projeto.abrir(config, projeto_id)
-    pasta = p.pasta / etapa
-    pasta.mkdir(exist_ok=True)
+    pasta = pasta_do_formato(p, formato) if etapa == "cenas" else p.pasta / etapa
+    pasta.mkdir(parents=True, exist_ok=True)
     limite = max(1, config.geracao.max_regeracoes_por_cena)
     tentativa = _contar_tentativa(pasta)
     if etapa == "personagens":
@@ -260,7 +264,7 @@ def entregar_desenho(config: Config, projeto_id: str, etapa: str, resposta: str 
         origem, imagem, tam = pasta / "ficha.svg", pasta / "ficha.png", (None, None)
     else:
         texto = _resposta_valida(resposta, ("cenas",))
-        r = _cenas(config, p, ClienteGravado([texto]), conferir_visual=False, limite=1)
+        r = _cenas(config, p, ClienteGravado([texto]), conferir_visual=False, limite=1, formato=formato)
         origem, imagem = pasta / "folha.html", pasta / "folha.png"
         medida = pasta / "folha.json"
         tam = tuple(json.loads(medida.read_text())) if medida.exists() else (None, None)
@@ -281,6 +285,9 @@ def entregar_desenho(config: Config, projeto_id: str, etapa: str, resposta: str 
                            "chame entregar_cenas com só essas cenas; as outras já passaram e ficam como estão.")
         else:
             o_que_fazer = "Corrija os problemas e chame entregar_" + etapa + " de novo com a resposta inteira."
+    elif formato != "reels":
+        o_que_fazer = ("Olhe a imagem: cada cena tem que ser a mesma cena aprovada no 9:16, recomposta no quadro novo. "
+                       "Se estiver certo, o formato entra sozinho na montagem do vídeo (montar_video).")
     else:
         o_que_fazer = ("Olhe a imagem com atenção (padrão do canal, traços dos personagens, objeto central, título na "
                        "área segura, nada na faixa da legenda). Se achar problema, corrija e entregue de novo. "
@@ -296,7 +303,8 @@ def entregar_desenho(config: Config, projeto_id: str, etapa: str, resposta: str 
         **({"instrucoes": (pasta / "pedido.md").read_text(encoding="utf-8")}
            if etapa == "cenas" and r.problemas and getattr(r, "refazer", None) and (pasta / "pedido.md").exists() else {}),
         "imagem": png,
-        "arquivos": {Path(a).name: str(p.pasta / a) for a in e.arquivos},
+        "arquivos": ({Path(a).name: str(p.pasta / a) for a in e.arquivos} if formato == "reels" else
+                     {n: str(pasta / n) for n in ("folha.png", "build.py") if (pasta / n).exists()}),
     }
 
 
@@ -326,7 +334,7 @@ def gerar_personagens(config: Config, projeto_id: str, cliente: Any = None, nume
 
 
 def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_visual: bool = True,
-                moldes: bool = False) -> dict[str, Any]:
+                moldes: bool = False, formato: str = "reels") -> dict[str, Any]:
     """Etapa 4. Na assinatura, devolve o pedido para o Claude desenhar; na API, faz tudo sozinho.
 
     moldes=True: monta um rascunho só com os moldes locais (sem IA, sem custo), que passa pelas mesmas conferências.
@@ -341,7 +349,7 @@ def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_v
 
     p = Projeto.abrir(config, projeto_id)
     p.pode_comecar("cenas")
-    ctx = preparar_cenas(config, p, Kit(config.pastas.kit))
+    ctx = preparar_cenas(config, p, Kit(config.pastas.kit), formato)
     reuso, refazer = cenas_reaproveitaveis(ctx.pasta, ctx.cortes)
     limite = None
     if reuso is not None and not refazer:  # tudo já aprovado: confere de novo sem pedir desenho
@@ -355,10 +363,15 @@ def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_v
         cliente, conferir_visual, limite = ClienteGravado([json.dumps(resp, ensure_ascii=False)]), False, 1
         p.log.info("cenas", "Rascunho pelos moldes locais (sem IA).")
     elif cliente is None and config.geracao.provedor_desenho != "api":
-        return pedido_de_desenho(config, projeto_id, "cenas")
+        return pedido_de_desenho(config, projeto_id, "cenas", formato)
     cliente = cliente or criar_cliente(config, p.pasta / "cache" / "ia")
-    r = _gerar(config, p, cliente, conferir_visual=conferir_visual, limite=limite)
+    r = _gerar(config, p, cliente, conferir_visual=conferir_visual, limite=limite, formato=formato)
+    p = Projeto.abrir(config, projeto_id)
     e = p.estado.etapas["cenas"]
+    if formato != "reels":
+        return {"projeto": p.id, "formato": formato, "situacao": "corrigir" if r.problemas else "pronto",
+                "cortes": len(r.cortes), "tentativas": r.tentativas, "problemas": r.problemas, "custo_usd": r.custo_usd,
+                "arquivos": {n: str(ctx.pasta / n) for n in ("folha.png", "folha.html", "build.py") if (ctx.pasta / n).exists()}}
     return {
         "projeto": p.id,
         "situacao": e.situacao,

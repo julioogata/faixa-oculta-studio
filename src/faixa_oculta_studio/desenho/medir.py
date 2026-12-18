@@ -15,9 +15,10 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from .formatos import LAYOUTS, Layout
 from .rasterizar import ler_pagina, para_png
 
-W, H = 720, 1280
+W, H = 720, 1280  # 9:16 (os outros formatos passam o Layout)
 TITULO_MIN, TITULO_MAX = 0.20 * H, 0.80 * H
 LEGENDA = (960, 1110)
 SSIM_LOOP = 0.97
@@ -45,7 +46,8 @@ document.fonts.ready.then(() => {
 </script>"""
 
 
-def _pagina(cenas: list[dict[str, Any]], css: str, medir: bool) -> str:
+def _pagina(cenas: list[dict[str, Any]], css: str, medir: bool, lay: Layout = LAYOUTS["reels"]) -> str:
+    W, H = lay.largura, lay.altura
     blocos = []
     for k, c in enumerate(cenas):
         blocos.append(f'<div class="fos-cena" style="position:absolute;left:{k * W}px;top:0;width:{W}px;height:{H}px;overflow:hidden">'
@@ -57,14 +59,17 @@ def _pagina(cenas: list[dict[str, Any]], css: str, medir: bool) -> str:
             + "".join(blocos) + '<pre id="fos-saida" style="display:none"></pre>' + (_JS if medir else "") + "</body></html>")
 
 
-def medir_textos(cenas: list[dict[str, Any]], css: str) -> list[list[dict[str, Any]]]:
+def medir_textos(cenas: list[dict[str, Any]], css: str, lay: Layout = LAYOUTS["reels"]) -> list[list[dict[str, Any]]]:
     with tempfile.TemporaryDirectory() as tmp:
         pag = Path(tmp) / "medir.html"
-        pag.write_text(_pagina(cenas, css, True), encoding="utf-8")
-        return json.loads(ler_pagina(pag, W * len(cenas), H))
+        pag.write_text(_pagina(cenas, css, True, lay), encoding="utf-8")
+        return json.loads(ler_pagina(pag, lay.largura * len(cenas), lay.altura))
 
 
-def problemas_de_layout(indices: list[int], medidas: list[list[dict[str, Any]]], capa: int | None) -> list[dict[str, Any]]:
+def problemas_de_layout(indices: list[int], medidas: list[list[dict[str, Any]]], capa: int | None,
+                        lay: Layout = LAYOUTS["reels"]) -> list[dict[str, Any]]:
+    W, H, LEGENDA = lay.largura, lay.altura, lay.legenda
+    TITULO_MIN, TITULO_MAX = lay.titulo_min, lay.titulo_max
     problemas = []
     for i, itens in zip(indices, medidas):
         for e in itens:
@@ -88,13 +93,14 @@ def problemas_de_layout(indices: list[int], medidas: list[list[dict[str, Any]]],
     return problemas
 
 
-def loop_igual_a_capa(capa: dict[str, Any], loop: dict[str, Any], css: str) -> float:
+def loop_igual_a_capa(capa: dict[str, Any], loop: dict[str, Any], css: str, lay: Layout = LAYOUTS["reels"]) -> float:
     """SSIM entre a primeira imagem da capa e a do loop (sem animação)."""
     from ..narracao.audio import _ffmpeg
 
+    W, H = lay.largura, lay.altura
     with tempfile.TemporaryDirectory() as tmp:
         pag = Path(tmp) / "loop.html"
-        pag.write_text(_pagina([capa, loop], css, False), encoding="utf-8")
+        pag.write_text(_pagina([capa, loop], css, False, lay), encoding="utf-8")
         png = para_png(pag, Path(tmp) / "loop.png", 2 * W, H)
         r = subprocess.run([_ffmpeg(), "-hide_banner", "-i", str(png), "-lavfi",
                             f"[0:v]split[x][y];[x]crop={W}:{H}:0:0[a];[y]crop={W}:{H}:{W}:0[b];[a][b]ssim", "-f", "null", "-"],
@@ -103,19 +109,19 @@ def loop_igual_a_capa(capa: dict[str, Any], loop: dict[str, Any], css: str) -> f
         return float(m[1]) if m else 0.0
 
 
-def conferir_cenas(cortes: list[Any], previa: dict[str, Any]) -> list[dict[str, Any]]:
+def conferir_cenas(cortes: list[Any], previa: dict[str, Any], lay: Layout = LAYOUTS["reels"]) -> list[dict[str, Any]]:
     """Todas as conferências automáticas de layout; cada problema com o número da cena."""
     por_inicio = {round(c["inicio"], 2): c for c in previa.get("cenas", [])}
     pares = [(c.indice, por_inicio[round(c.inicio_s, 2)], c.tipo) for c in cortes if round(c.inicio_s, 2) in por_inicio]
     if not pares:
         return []
     css = previa.get("css", "")
-    medidas = medir_textos([p[1] for p in pares], css)
+    medidas = medir_textos([p[1] for p in pares], css, lay)
     capa = next((i for i, _, t in pares if t == "capa"), None)
-    problemas = problemas_de_layout([p[0] for p in pares], medidas, capa)
+    problemas = problemas_de_layout([p[0] for p in pares], medidas, capa, lay)
     loop = next(((i, c) for i, c, t in pares if t == "loop"), None)
     if capa is not None and loop:
-        s = loop_igual_a_capa(pares[0][1], loop[1], css)
+        s = loop_igual_a_capa(pares[0][1], loop[1], css, lay)
         if s < SSIM_LOOP:
             problemas.append({"cena": loop[0], "problema": f"o loop não volta igual à capa (semelhança {s:.2f}; precisa "
                                                            f"de {SSIM_LOOP}): use a mesma arte e o mesmo título da cena 0"})

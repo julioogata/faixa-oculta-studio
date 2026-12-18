@@ -21,7 +21,8 @@ def _resumo_pedido(r: dict) -> dict:
     if r.get("situacao") != "aguardando_desenho":
         return r
     return {"projeto": r["projeto"], "situacao": r["situacao"], "pedido": r["arquivos"]["pedido.md"],
-            "proximo_passo": f"Peça ao Claude para ler o pedido e entregar com: fos entregar {r['projeto']} {r['etapa']} resposta.json"}
+            "proximo_passo": f"Peça ao Claude para ler o pedido e entregar com: fos entregar {r['projeto']} {r['etapa']} resposta.json"
+                             + (f" --formato {r['formato']}" if r.get("formato", "reels") != "reels" else "")}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -56,10 +57,13 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("cenas", help="a IA desenha uma cena por corte da narração e monta a folha para você aprovar")
     s.add_argument("projeto")
     s.add_argument("--moldes", action="store_true", help="rascunho só com os moldes locais (sem IA, sem custo)")
+    s.add_argument("--formato", default="reels", choices=["reels", "youtube", "quadrado", "feed45"],
+                   help="recompõe as cenas 9:16 aprovadas em outro formato (16:9, 1:1 ou 4:5)")
     s = sub.add_parser("entregar", help="entrega o desenho feito pelo Claude (JSON) para conferir e montar a imagem")
     s.add_argument("projeto")
     s.add_argument("etapa", choices=["personagens", "cenas"])
     s.add_argument("arquivo", help="arquivo .json com a resposta no formato do pedido")
+    s.add_argument("--formato", default="reels", choices=["reels", "youtube", "quadrado", "feed45"])
     s = sub.add_parser("video", help="monta e renderiza o vídeo no Mac (só narração, com música, capa e versão leve)")
     s.add_argument("projeto")
     s.add_argument("--musica", help="arquivo da música-tema (padrão: musica.mp3 na pasta do projeto)")
@@ -114,14 +118,14 @@ def main(argv: list[str] | None = None) -> int:
             _imprimir(_resumo_pedido(r))
             return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "cenas":
-            r = servico.gerar_cenas(config, args.projeto, moldes=args.moldes)
+            r = servico.gerar_cenas(config, args.projeto, moldes=args.moldes, formato=args.formato)
             _imprimir(_resumo_pedido(r))
             return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "entregar":
             from pathlib import Path
 
             texto = Path(args.arquivo).expanduser().read_text(encoding="utf-8")
-            r = servico.entregar_desenho(config, args.projeto, args.etapa, texto)
+            r = servico.entregar_desenho(config, args.projeto, args.etapa, texto, formato=args.formato)
             _imprimir(r)
             return 2 if r["situacao"] == "corrigir" else 0
         elif args.comando == "video":
