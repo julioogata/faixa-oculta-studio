@@ -335,3 +335,21 @@ def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_v
         "custo_usd": r.custo_usd,
         "arquivos": {Path(a).name: str(p.pasta / a) for a in e.arquivos},
     }
+
+
+def montar_video(config: Config, projeto_id: str, musica: str | None = None, render: Any = None) -> dict[str, Any]:
+    """Etapa 6: monta a composição, renderiza no Mac, põe a música e tira capa e versão leve."""
+    from .montagem.montar import montar_video as _montar
+
+    p = Projeto.abrir(config, projeto_id)
+    r = _montar(config, p, musica=musica, **({"render": render} if render else {}))
+    e = p.estado.etapas["video"]
+    return {
+        "projeto": p.id,
+        "situacao": e.situacao,
+        "mensagem": e.mensagem,
+        "duracao_s": r.duracao_s,
+        "lufs": r.lufs_final,
+        "avisos": r.avisos,
+        "arquivos": {"final": r.final, "so_narracao": r.so_narracao, "leve": r.leve, "capa": r.capa},
+    }

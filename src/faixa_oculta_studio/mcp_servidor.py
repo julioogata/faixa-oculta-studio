@@ -44,12 +44,6 @@ def _seguro(fn: Callable[..., Any]) -> Callable[..., Any]:
     return envolvido
 
 
-def _indisponivel(etapa: str) -> dict[str, str]:
-    return {"situacao": "indisponivel",
-            "mensagem": f"A etapa '{etapa}' ainda está sendo construída no Studio.",
-            "o_que_fazer": "Use o fluxo atual do kit para esta etapa por enquanto."}
-
-
 def _com_imagem(resultado: dict) -> list:
     """Resposta + a imagem (reduzida) para o agente ver o desenho direto na conversa."""
 
@@ -140,9 +134,11 @@ def criar_servidor() -> Any:
 
     @mcp.tool()
     @_seguro
-    def montar_video(projeto: str) -> dict:
-        """Monta e renderiza o vídeo final no Mac (com música e só narração)."""
-        return _indisponivel("video")
+    def montar_video(projeto: str, musica: str = "") -> dict:
+        """Monta e renderiza o vídeo no Mac: versão só narração, versão final com a música-tema por baixo
+        (volume do roteiro, subida no payoff), capa (1º quadro) e versão leve < 10 MB. Leva alguns minutos.
+        musica: caminho do arquivo da música no Mac (ou deixe vazio se já houver musica.mp3 na pasta do projeto)."""
+        return servico.montar_video(carregar(), projeto, musica or None)
 
     @mcp.tool()
     @_seguro

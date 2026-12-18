@@ -33,7 +33,7 @@ def test_ferramentas_do_pacote(config, texto_belchior, monkeypatch, tmp_path):
     st = _chamar(s, "status_do_projeto", {"projeto": pid})
     assert st["etapas"]["roteiro"]["situacao"] == "aprovada"
     assert "chave" not in json.dumps(st).lower()
-    assert _chamar(s, "montar_video", {"projeto": pid})["situacao"] == "indisponivel"
+    assert _chamar(s, "montar_video", {"projeto": pid})["situacao"] == "erro"
 
 
 def test_pacote(config, texto_belchior):

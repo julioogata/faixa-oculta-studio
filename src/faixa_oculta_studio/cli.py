@@ -59,6 +59,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("projeto")
     s.add_argument("etapa", choices=["personagens", "cenas"])
     s.add_argument("arquivo", help="arquivo .json com a resposta no formato do pedido")
+    s = sub.add_parser("video", help="monta e renderiza o vídeo no Mac (só narração, com música, capa e versão leve)")
+    s.add_argument("projeto")
+    s.add_argument("--musica", help="arquivo da música-tema (padrão: musica.mp3 na pasta do projeto)")
     s = sub.add_parser("pacote", help="gera legenda, título, fontes e conferência do projeto")
     s.add_argument("projeto")
 
@@ -110,6 +113,8 @@ def main(argv: list[str] | None = None) -> int:
             r = servico.entregar_desenho(config, args.projeto, args.etapa, texto)
             _imprimir(r)
             return 2 if r["situacao"] == "corrigir" else 0
+        elif args.comando == "video":
+            _imprimir(servico.montar_video(config, args.projeto, args.musica))
         elif args.comando == "pacote":
             from .pacote import gerar_pacote
             from .projeto import Projeto

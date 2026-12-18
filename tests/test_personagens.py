@@ -20,6 +20,9 @@ S = []
 CSS = ".paper { background:#ECE4CF; }"
 def scene(sid, d, art, html_over, js, dark=False, **kw):
     pass
+def finish():
+    open(os.path.join(HERE, "index.html"), "w").write("<html>" + str(len(S)) + "</html>")
+    print(f"ok: {len(S)} cenas")
 def add(i, sid, art, over, js, **kw):
     d = round(T[i + 1] - T[i], 2)
     scene(sid, d, art, over, js(d) if callable(js) else js, **kw)

@@ -13,10 +13,10 @@ Estado em 18/12/2026:
 | 4. Bíblia de personagens | pronto (pela assinatura via MCP, ou pela API) |
 | 5. Cenas + conferência visual | pronto (pela assinatura via MCP, ou pela API) |
 | 6. Narração anexada + sincronia | pronto |
-| 7. Montagem e render | mixagem, render 1080x1920 e versão leve prontos; falta montar a composição a partir das cenas |
+| 7. Montagem e render | pronto para 9:16 (`fos video`): só narração, com música, capa e versão leve; 16:9, 1:1 e 4:5 ainda não |
 | 8. Legenda e pacote | pronto |
 | 9. Projetos, aprovações e log | pronto |
-| 10. MCP | pronto (`montar_video` responde "indisponível" até o módulo 7 terminar) |
+| 10. MCP | pronto |
 
 ## Instalar (no Mac)
 
