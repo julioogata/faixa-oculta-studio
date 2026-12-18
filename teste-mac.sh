@@ -2,6 +2,7 @@
 # Teste real no Mac do Julio: todos os testes automáticos + os testes com o kit de verdade + conferência do #50.
 # Uso (dentro de studio/): ./teste-mac.sh     As imagens saem em ../studio-projetos/_testes/
 set -u
+setopt pipefail
 cd "${0:A:h}"
 export PATH="$HOME/.local/bin:$HOME/.local/node/bin:$PATH"
 export FOS_KIT_REAL="${0:A:h:h}/kit"
