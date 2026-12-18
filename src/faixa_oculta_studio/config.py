@@ -18,7 +18,10 @@ from typing import Any
 if sys.version_info >= (3, 11):
     import tomllib
 else:  # pragma: no cover - só no Python 3.10
-    import tomli as tomllib
+    try:
+        import tomli as tomllib
+    except ImportError:  # sem tomli: só dá para usar os padrões
+        tomllib = None  # type: ignore[assignment]
 
 from .erros import ErroConfiguracao
 
@@ -92,6 +95,14 @@ def _montar(classe: type, dados: dict[str, Any], secao: str) -> Any:
     return classe(**dados)
 
 
+def _exigir_toml(caminho: Path) -> None:
+    if tomllib is None:
+        raise ErroConfiguracao(
+            f"Para ler {caminho} no Python 3.10 falta o pacote 'tomli'.",
+            "Instale com: pip install tomli (ou use o Python 3.11 ou mais novo).",
+        )
+
+
 def caminho_config() -> Path:
     return Path(os.environ.get("FOS_CONFIG", PASTA_CONFIG_PADRAO / "config.toml")).expanduser()
 
@@ -101,6 +112,7 @@ def carregar(caminho: Path | None = None) -> Config:
     caminho = caminho or caminho_config()
     if not caminho.exists():
         return Config(arquivo=caminho)
+    _exigir_toml(caminho)
     try:
         dados = tomllib.loads(caminho.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
@@ -124,6 +136,7 @@ def carregar_chaves(config: Config) -> dict[str, str]:
     arq = config.arquivo_chaves
     if not arq.exists():
         return {}
+    _exigir_toml(arq)
     try:
         dados = tomllib.loads(arq.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
