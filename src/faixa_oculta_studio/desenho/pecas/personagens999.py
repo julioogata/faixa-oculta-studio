@@ -7,7 +7,7 @@
 # O rosto é dividido em faixas verticais; cada faixa leva um trecho de x (de frente) para outro (em três-quartos).
 # As bordas (contorno, barba, brincos) ficam no lugar; o miolo (olhos, nariz, boca) anda para o lado do giro:
 # a metade de longe encolhe e a de perto cresce, como quando a cabeça vira.
-A34_FAIXAS = ((-300, -60, -84, -40), (-60, 0, -40, 9), (0, 60, 9, 72), (60, 300, 72, 84))  # (de, até) -> (de, até)
+A34_FAIXAS = ((-300, -70, -84, -52), (-70, 0, -52, 9), (0, 70, 9, 76), (70, 300, 76, 84))  # (de, até) -> (de, até); emendas fora das bochechas
 A34_ANCORA = (-84, 84)  # a primeira e a última faixa são esticadas a partir do contorno, não a partir de ±300
 NARIZ34 = {True: (1.0, "#E2A09A"), "small": (0.8, "#E6B4A8")}
 
@@ -36,7 +36,8 @@ def _a34_rosto(face_de_frente):
             esc = (y1 - y0) / (ax1 - ax0)
             desl = y0 - esc * ax0
             clip = f"a34f{i}-{pid}"
-            s += f'<clipPath id="{clip}"><rect x="{x0}" y="-900" width="{x1 - x0}" height="1200"/></clipPath>'
+            # As faixas se sobrepõem 1 unidade para não aparecer risco fino na emenda (bordas suavizadas).
+            s += f'<clipPath id="{clip}"><rect x="{x0 - 1}" y="-900" width="{x1 - x0 + 2}" height="1200"/></clipPath>'
             dentro = f'<g id="{cc}">{corpo}</g>' if i == 0 else ""
             s += (f'<g transform="matrix({esc:.4f},0,0,1,{desl:.3f},0)">'
                   + (f'<g clip-path="url(#{clip})">{dentro}</g>' if i == 0 else f'<use href="#{cc}" clip-path="url(#{clip})"/>')
