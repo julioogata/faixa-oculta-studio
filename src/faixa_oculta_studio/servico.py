@@ -325,8 +325,12 @@ def gerar_personagens(config: Config, projeto_id: str, cliente: Any = None, nume
     }
 
 
-def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_visual: bool = True) -> dict[str, Any]:
-    """Etapa 4. Na assinatura, devolve o pedido para o Claude desenhar; na API, faz tudo sozinho."""
+def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_visual: bool = True,
+                moldes: bool = False) -> dict[str, Any]:
+    """Etapa 4. Na assinatura, devolve o pedido para o Claude desenhar; na API, faz tudo sozinho.
+
+    moldes=True: monta um rascunho só com os moldes locais (sem IA, sem custo), que passa pelas mesmas conferências.
+    """
     from .desenho.cenas import gerar_cenas as _gerar
     from .ia import criar_cliente
 
@@ -339,12 +343,21 @@ def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_v
     p.pode_comecar("cenas")
     ctx = preparar_cenas(config, p, Kit(config.pastas.kit))
     reuso, refazer = cenas_reaproveitaveis(ctx.pasta, ctx.cortes)
+    limite = None
     if reuso is not None and not refazer:  # tudo já aprovado: confere de novo sem pedir desenho
         cliente = ClienteGravado([])
+    elif moldes:
+        from .desenho.moldes import rascunho_por_moldes
+
+        a = p.roteiro().parte_a
+        resp = rascunho_por_moldes(ctx.cortes, ctx.personagens.get("personagens", []), a.titulo_tela or p.roteiro().titulo,
+                                   a.palavras_laranja, a.objeto_central)
+        cliente, conferir_visual, limite = ClienteGravado([json.dumps(resp, ensure_ascii=False)]), False, 1
+        p.log.info("cenas", "Rascunho pelos moldes locais (sem IA).")
     elif cliente is None and config.geracao.provedor_desenho != "api":
         return pedido_de_desenho(config, projeto_id, "cenas")
     cliente = cliente or criar_cliente(config, p.pasta / "cache" / "ia")
-    r = _gerar(config, p, cliente, conferir_visual=conferir_visual)
+    r = _gerar(config, p, cliente, conferir_visual=conferir_visual, limite=limite)
     e = p.estado.etapas["cenas"]
     return {
         "projeto": p.id,

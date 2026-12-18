@@ -79,3 +79,31 @@ def test_conferencia_cena_a_cena_no_50(saida: Path):
                                                   'cst("st8", f\'{OR("SEGREDO!")}\', 1000, 150)'), extras)
     problemas = conferir_cenas(cortes, estragado)
     assert [p["cena"] for p in problemas] == [8] and "faixa da legenda" in problemas[0]["problema"]
+
+
+def test_moldes_locais_no_kit_real(saida: Path):
+    """Módulo 5: o rascunho por moldes roda no kit, passa na medição (título 20–80%, legenda, loop) e no plano."""
+    from faixa_oculta_studio.desenho.cenas import ler_resposta, montar_codigo
+    from faixa_oculta_studio.desenho.medir import conferir_cenas
+    from faixa_oculta_studio.desenho.moldes import rascunho_por_moldes
+
+    kit = Kit(Path(KIT).expanduser())
+    textos = [("", "capa"), ("Em 1997 a Sandy acordou com uma música", "narracao"),
+              ("Noely e o Feio guardaram o segredo", "narracao"), ("Virou hit no Brasil inteiro", "narracao"),
+              ("O Junior teve uma ideia", "narracao"), ("Ninguém sabia por quê", "narracao"),
+              ("SEGUE A FAIXA", "tela_final"), ("", "loop")]
+    cortes = [Corte(i, i * 2.0, i * 2.0 + 2.0, t, tipo) for i, (t, tipo) in enumerate(textos)]
+    pers = [{"funcao": f, "nome": f.capitalize()} for f in ("sandy", "noely", "feio", "junior")]
+    resp = rascunho_por_moldes(cortes, pers, "A Sandy cantou pra secretária eletrônica", ["SECRETÁRIA"])
+    estado = ler_resposta(resp, None, len(cortes))
+    cab = cabecalho_build("Teste do módulo 5", 999, cortes, 14.0)
+    codigo, _ = montar_codigo(estado, cab.count("\n"))
+    previa = kit.previa_build(cab, codigo)
+    assert "erro" not in previa, previa.get("erro")
+    assert conferir_cenas(cortes, previa) == []
+    plano = [estado["plano"][str(i)] for i in range(len(cortes))]
+    problemas, _ = conferir_expressoes(cortes, plano, previa, {p["funcao"] for p in pers})
+    assert problemas == []
+    pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa["css"], colunas=4, escala=0.5, plano=plano)
+    (saida / "modulo5-moldes.html").write_text(pagina, encoding="utf-8")
+    assert para_png(saida / "modulo5-moldes.html", saida / "modulo5-moldes.png", larg, alt).stat().st_size > 50_000

@@ -203,7 +203,9 @@ def _pedido_cenas(kit: Kit, projeto: Projeto, numero: int, cortes: list[Corte], 
                    "Deixe 'comum' vazio para manter o atual (se mudar, mande o comum inteiro e confira as outras cenas)."]
     elif correcao:
         linhas += ["", "A versão anterior teve estes problemas. Corrija todos e devolva tudo de novo:", correcao]
-    fixo = [REGRAS_CENAS, "CATÁLOGO DO KIT (uma linha por peça):\n\n" + kit.catalogo(),
+    from .moldes import CATALOGO_MOLDES
+
+    fixo = [REGRAS_CENAS, CATALOGO_MOLDES, "CATÁLOGO DO KIT (uma linha por peça):\n\n" + kit.catalogo(),
             "MODELO DO build.py:\n\n```python\n" + kit.modelo_build() + "\n```",
             "EXEMPLO (build.py do vídeo mais recente):\n\n```python\n" + kit.exemplo_build() + "\n```"]
     if codigo_personagens and not refazer:

@@ -55,6 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--numero", type=int, help="número do vídeo (sufixo das peças novas); padrão: o próximo")
     s = sub.add_parser("cenas", help="a IA desenha uma cena por corte da narração e monta a folha para você aprovar")
     s.add_argument("projeto")
+    s.add_argument("--moldes", action="store_true", help="rascunho só com os moldes locais (sem IA, sem custo)")
     s = sub.add_parser("entregar", help="entrega o desenho feito pelo Claude (JSON) para conferir e montar a imagem")
     s.add_argument("projeto")
     s.add_argument("etapa", choices=["personagens", "cenas"])
@@ -113,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
             _imprimir(_resumo_pedido(r))
             return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "cenas":
-            r = servico.gerar_cenas(config, args.projeto)
+            r = servico.gerar_cenas(config, args.projeto, moldes=args.moldes)
             _imprimir(_resumo_pedido(r))
             return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "entregar":

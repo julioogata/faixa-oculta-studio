@@ -115,10 +115,11 @@ def criar_servidor() -> Any:
 
     @mcp.tool()
     @_seguro
-    def gerar_cenas(projeto: str) -> dict:
+    def gerar_cenas(projeto: str, moldes: bool = False) -> dict:
         """Gera uma cena por corte da narração (frase e respiração) com as peças do kit, monta a folha de conferência
-        e confere pela imagem, refazendo até o limite. Gasta créditos da API da Anthropic; diga o custo ao Julio."""
-        return servico.gerar_cenas(carregar(), projeto)
+        e confere, refazendo só as cenas que falharem. Pela assinatura devolve o pedido para você desenhar (pode usar
+        os moldes m_* numa linha por cena). moldes=True monta um rascunho só com os moldes locais, sem IA e sem custo."""
+        return servico.gerar_cenas(carregar(), projeto, moldes=moldes)
 
     @mcp.tool()
     def entregar_personagens(projeto: str, resposta: str) -> list:
