@@ -124,7 +124,7 @@ class Corte:
     inicio_s: float
     fim_s: float
     texto: str  # o que é falado (ou o texto de tela final)
-    tipo: str  # capa | narracao | tela_final | loop
+    tipo: str  # capa | narracao | tela_final | loop | proximo (tela de próximo vídeo, YouTube longo)
 
 
 @dataclass
@@ -140,8 +140,12 @@ class ResultadoCenas:
     refazer: list[int] = field(default_factory=list)  # cenas que ainda precisam ser refeitas
 
 
-def montar_cortes(sincronia: dict[str, Any], palavras: list[dict[str, Any]], textos_tela_final: list[str]) -> list[Corte]:
-    """Lista de cortes do vídeo: um por frase e por batida, depois a tela final (um por texto) e o loop."""
+def montar_cortes(sincronia: dict[str, Any], palavras: list[dict[str, Any]], textos_tela_final: list[str],
+                  loop: bool = True) -> list[Corte]:
+    """Lista de cortes do vídeo: um por frase e por batida, depois a tela final (um por texto) e o loop.
+
+    Sem loop (YouTube longo), o último corte é a tela de próximo vídeo ("proximo").
+    """
     marcos: list[float] = []
     for c in sincronia["cenas"]:
         marcos += [c["inicio_s"], *c.get("batidas_s", [])]
@@ -158,7 +162,8 @@ def montar_cortes(sincronia: dict[str, Any], palavras: list[dict[str, Any]], tex
         a = round(audio + k * passo, 2)
         b = round(total if k == n_final - 1 else audio + (k + 1) * passo, 2)
         ultimo = k == n_final - 1
-        cortes.append(Corte(len(cortes), a, b, "" if ultimo else textos_tela_final[k], "loop" if ultimo else "tela_final"))
+        fim = "loop" if loop else "proximo"
+        cortes.append(Corte(len(cortes), a, b, "" if ultimo else textos_tela_final[k], fim if ultimo else "tela_final"))
     return cortes
 
 
@@ -205,8 +210,11 @@ def _pedido_cenas(kit: Kit, projeto: Projeto, numero: int, cortes: list[Corte], 
                    "Deixe 'comum' vazio para manter o atual (se mudar, mande o comum inteiro e confira as outras cenas)."]
     elif correcao:
         linhas += ["", "A versão anterior teve estes problemas. Corrija todos e devolva tudo de novo:", correcao]
+    from ..perfil_longo import REGRAS_CENAS_LONGO, eh_longo, formato_principal
+
     formato = formato_do_cabecalho(cabecalho)
-    if formato != "reels" and not refazer:
+    principal = formato == formato_principal(r)
+    if not principal and not refazer:
         base = projeto.pasta / "cenas" / "estado.json"
         if base.exists():
             ref = json.loads(base.read_text(encoding="utf-8"))
@@ -217,7 +225,12 @@ def _pedido_cenas(kit: Kit, projeto: Projeto, numero: int, cortes: list[Corte], 
                 for k, v in sorted(ref.get("plano", {}).items(), key=lambda kv: int(kv[0]))]
     from .moldes import CATALOGO_MOLDES
 
-    fixo = [REGRAS_CENAS + ("\n" + regras_do_formato(LAYOUTS[formato]) if formato != "reels" else ""), CATALOGO_MOLDES, "CATÁLOGO DO KIT (uma linha por peça):\n\n" + kit.catalogo(),
+    regras = REGRAS_CENAS
+    if eh_longo(r):
+        regras += "\n" + REGRAS_CENAS_LONGO + "\n" + regras_do_formato(LAYOUTS["youtube"], recompor=False)
+    elif not principal:
+        regras += "\n" + regras_do_formato(LAYOUTS[formato])
+    fixo = [regras, CATALOGO_MOLDES, "CATÁLOGO DO KIT (uma linha por peça):\n\n" + kit.catalogo(),
             "MODELO DO build.py:\n\n```python\n" + kit.modelo_build() + "\n```",
             "EXEMPLO (build.py do vídeo mais recente):\n\n```python\n" + kit.exemplo_build() + "\n```"]
     if codigo_personagens and not refazer:
@@ -392,15 +405,19 @@ def preparar_cenas(config: Config, projeto: Projeto, kit: Kit, formato: str = "r
     palavras = json.loads((projeto.pasta / "audio" / "palavras.json").read_text(encoding="utf-8"))
     pers = json.loads((projeto.pasta / "personagens" / "personagens.json").read_text(encoding="utf-8"))
     roteiro = projeto.roteiro()
-    cortes = montar_cortes(sinc, palavras, roteiro.parte_a.textos_tela_final)
+    from ..perfil_longo import eh_longo
+
+    longo = eh_longo(roteiro)
+    cortes = montar_cortes(sinc, palavras, roteiro.parte_a.textos_tela_final, loop=not longo)
+    quadro = "youtube" if longo and formato == "reels" else formato  # "reels" = formato principal do perfil
     numero = int(pers.get("numero") or kit.ultimo_numero() + 1)
     arq_pers = pers.get("arquivo_codigo") or ""
     codigo_pers = (projeto.pasta / "personagens" / arq_pers).read_text(encoding="utf-8") if arq_pers else ""
     extras = {a.name: a.read_text(encoding="utf-8") for a in sorted((projeto.pasta / "personagens").glob("personagens*.py"))}
     return ContextoCenas(pasta=pasta, cortes=cortes, numero=numero, personagens=pers, codigo_personagens=codigo_pers,
                          extras=extras or None,
-                         cabecalho=cabecalho_build(roteiro.titulo, numero, cortes, float(sinc["audio_s"]), formato),
-                         ficha=projeto.pasta / "personagens" / "ficha.png", lay=LAYOUTS[formato])
+                         cabecalho=cabecalho_build(roteiro.titulo, numero, cortes, float(sinc["audio_s"]), quadro),
+                         ficha=projeto.pasta / "personagens" / "ficha.png", lay=LAYOUTS[quadro])
 
 
 def pedido_cenas(config: Config, projeto: Projeto, kit: Kit | None = None, formato: str = "reels") -> Pedido:
@@ -516,6 +533,12 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
                 problemas = _problemas_estrutura(cortes, previa)
         if not problemas:
             problemas, avisos = conferir_expressoes(cortes, resumos, previa, aprovados)
+        if not problemas and any(c.tipo == "proximo" for c in cortes):  # YouTube longo: fundo sempre pautado
+            from ..perfil_longo import problemas_de_fundo
+
+            por_inicio = {round(x["inicio"], 2): x for x in previa.get("cenas", [])}
+            pares = [(c.indice, por_inicio[round(c.inicio_s, 2)]) for c in cortes if round(c.inicio_s, 2) in por_inicio]
+            problemas = problemas_de_fundo([p[1] for p in pares], [p[0] for p in pares])
         if not problemas and medir_layout:
             try:
                 problemas = conferir_cenas(cortes, previa, ctx.lay)

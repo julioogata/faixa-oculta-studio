@@ -87,10 +87,11 @@ def criar_servidor() -> Any:
 
     @mcp.tool()
     @_seguro
-    def enviar_roteiro(texto: str) -> dict:
+    def enviar_roteiro(texto: str, perfil: str = "") -> dict:
         """Cria um projeto a partir de um roteiro no formato A/B (Parte A e Parte B).
+        perfil: "" (o que o roteiro disser; padrão Reels) ou "youtube_longo" (3–5 min, 16:9, capítulos, sem loop).
         Devolve o id do projeto e o arquivo roteiro.md para o Julio conferir a conversão."""
-        return servico.enviar_roteiro(carregar(), texto)
+        return servico.enviar_roteiro(carregar(), texto, perfil or None)
 
     @mcp.tool()
     @_seguro

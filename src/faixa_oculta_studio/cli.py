@@ -34,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
 
     s = sub.add_parser("novo", help="cria um projeto a partir de um arquivo de roteiro")
     s.add_argument("arquivo", help="arquivo .txt ou .md com o roteiro A/B")
+    s.add_argument("--perfil", choices=["reels", "longo"], help="reels (45–55s, padrão) ou longo (YouTube 3–5 min)")
 
     s = sub.add_parser("validar", help="confere o roteiro pelo checklist anti-flop")
     s.add_argument("projeto")
@@ -97,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
             print(relatorio(itens))
             return 0 if all(i.pronto or not i.obrigatorio for i in itens) else 1
         if args.comando == "novo":
-            _imprimir(servico.enviar_roteiro(config, servico.ler_arquivo_roteiro(args.arquivo)))
+            _imprimir(servico.enviar_roteiro(config, servico.ler_arquivo_roteiro(args.arquivo), args.perfil))
         elif args.comando == "validar":
             r = servico.validar_padrao(config, args.projeto)
             print(open(r["arquivos"]["validacao"], encoding="utf-8").read())

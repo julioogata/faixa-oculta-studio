@@ -25,6 +25,8 @@ Use quando a cena for simples; para algo especial, desenhe com as peças do kit 
 - m_objeto(i, apelido, objeto, carimbo="", quando=None, fundo="pautado", spec=None) -> o objeto central grande.
   objeto: ("disco", "LINHA 1", "LINHA 2") | ("ano", "1997") | ("ideia",) | ("duvida",) | ("fita", "RÓTULO") | ("notas",)
 - m_tela_final(i, apelido, ["LINHA", ...], spec=(funcao, "alegre"), fundo="pautado") -> chamadas da tela final.
+- m_proximo(i, apelido, ("ASSISTA O", "PRÓXIMO VÍDEO"), spec=(funcao, "alegre")) -> YouTube longo: última cena,
+  sem loop, com o lado direito livre para o elemento de tela final do YouTube.
 quando = segundo (do vídeo) em que o carimbo bate; fundo "pautado" (padrão) ou os raios já usados no canal
 (raios_laranja, raios_azul, raios_verde, raios_rosa, raios_roxo, raios_vermelho). Os pids saem p{i}, p{i}a/p{i}b
 (dupla) e cp{i}{k} (capa): use esses no plano de expressões."""
@@ -131,6 +133,14 @@ def rascunho_por_moldes(cortes: list[Any], personagens: list[dict[str, Any]], ti
                 ja_apareceu.update(f for f, _ in capa)
             cenas.append({"indice": i, "resumo": "capa" if c.tipo == "capa" else "loop: volta à capa",
                           "objeto_central": False, "personagens": pl, "codigo": cod})
+            continue
+        if c.tipo == "proximo":
+            pl, spec = [], ""
+            if chars:
+                spec = f', spec=({chars[0][0]}, "alegre")'
+                pl = [plano(chars[0][0], f"p{i}", "alegre", "tres_quartos", "tela de próximo vídeo: aponta para o próximo")]
+            cenas.append({"indice": i, "resumo": "tela de próximo vídeo", "objeto_central": False, "personagens": pl,
+                          "codigo": f'add({i}, *m_proximo({i}, "proximo"{spec}))'})
             continue
         if c.tipo == "tela_final":
             pl, spec = [], ""

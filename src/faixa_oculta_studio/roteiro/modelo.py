@@ -67,6 +67,7 @@ class Roteiro:
     parte_a: ParteA = field(default_factory=ParteA)
     parte_b: ParteB = field(default_factory=ParteB)
     origem: str = "ab"  # "ab" ou "texto_livre"
+    perfil: str = "reels"  # "reels" (45–55s, loop) ou "youtube_longo" (3–5 min, capítulos, sem loop)
     pendencias: list[str] = field(default_factory=list)  # o que não deu para ler
 
     def para_dict(self) -> dict[str, Any]:

@@ -19,8 +19,11 @@ if TYPE_CHECKING:
     from .narracao.transcrever import Transcritor
 
 
-def enviar_roteiro(config: Config, texto: str) -> dict[str, Any]:
-    """Cria um projeto a partir do roteiro e mostra a conversão para aprovação."""
+def enviar_roteiro(config: Config, texto: str, perfil: str | None = None) -> dict[str, Any]:
+    """Cria um projeto a partir do roteiro e mostra a conversão para aprovação.
+
+    perfil: "reels" (padrão) ou "youtube_longo"; sem ele, vale o que o roteiro disser ('Perfil: YouTube longo').
+    """
     if not texto.strip():
         raise ErroRoteiro("O roteiro está vazio.", "Mande o texto do roteiro.")
     if not eh_formato_ab(texto):
@@ -29,11 +32,20 @@ def enviar_roteiro(config: Config, texto: str) -> dict[str, Any]:
             "A conversão de texto livre chega com o módulo de IA; por enquanto mande no formato A/B.",
         )
     roteiro = ler_roteiro_ab(texto)
+    if perfil:
+        perfil = {"longo": "youtube_longo", "youtube": "youtube_longo"}.get(perfil, perfil)
+        if perfil not in ("reels", "youtube_longo"):
+            raise ErroRoteiro(f"Perfil desconhecido: {perfil}.", "Use reels ou youtube_longo.")
+        roteiro.perfil = perfil
     p = Projeto.criar(config, texto, roteiro)
+    if roteiro.perfil == "youtube_longo":
+        p.estado.formatos = ["youtube"]
+        p.salvar()
     return {
         "projeto": p.id,
         "situacao": "aguardando_aprovacao",
         "proximo_passo": f"Conferir roteiro.md e aprovar a etapa 'roteiro' do projeto {p.id}.",
+        "perfil": roteiro.perfil,
         "pendencias": roteiro.pendencias,
         "arquivos": {"roteiro": str(p.pasta / "roteiro.md"), "pasta": str(p.pasta)},
     }

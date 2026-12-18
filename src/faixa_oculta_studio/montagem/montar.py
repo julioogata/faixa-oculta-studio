@@ -63,6 +63,9 @@ def preparar_composicao(config: Config, projeto: Projeto, formato: str = "reels"
     from ..desenho.cenas import pasta_do_formato
     from ..desenho.formatos import LAYOUTS, ajustar_legendas
 
+    from ..perfil_longo import formato_principal
+
+    quadro = formato_principal(projeto.roteiro()) if formato == "reels" else formato  # "reels" = formato principal
     base = projeto.pasta / "video"
     pasta = base / ("composicao" if formato == "reels" else f"composicao-{formato}")
     (pasta / "assets").mkdir(parents=True, exist_ok=True)
@@ -91,7 +94,7 @@ def preparar_composicao(config: Config, projeto: Projeto, formato: str = "reels"
             shutil.copyfile(kit / nome, pasta / nome)
     (pasta / "meta.json").write_text(json.dumps({"id": projeto.id, "name": projeto.id}), encoding="utf-8")
     projeto.log.info("video", rodar_build(pasta))
-    ajustar_legendas(pasta, LAYOUTS[formato])
+    ajustar_legendas(pasta, LAYOUTS[quadro])
     return pasta
 
 
@@ -126,8 +129,12 @@ def montar_video(config: Config, projeto: Projeto, musica: str | None = None, pe
     composicao = preparar_composicao(config, projeto)
     numero = _numero_do_build(composicao / "build.py")
     nome = f"faixa-oculta-{numero}-{slug(roteiro.titulo)[:30]}" if numero else f"faixa-oculta-{slug(roteiro.titulo)[:30]}"
-    projeto.log.info("video", "Renderizando no HyperFrames (4K reduzido para 1080x1920). Isso leva alguns minutos.")
-    so_narracao = render(composicao, pasta_video / f"{nome}-so-narracao.mp4", FORMATOS["reels"], permitir_baixar)
+    from ..perfil_longo import eh_longo, formato_principal
+
+    principal = FORMATOS[formato_principal(roteiro)]
+    projeto.log.info("video", f"Renderizando no HyperFrames ({principal.nome}, {principal.largura}x{principal.altura}). "
+                              "Isso leva alguns minutos.")
+    so_narracao = render(composicao, pasta_video / f"{nome}-so-narracao.mp4", principal, permitir_baixar)
     r.so_narracao = str(so_narracao)
     r.duracao_s = round(duracao(so_narracao), 2)
     final = so_narracao
@@ -158,7 +165,10 @@ def montar_video(config: Config, projeto: Projeto, musica: str | None = None, pe
         r.outros_formatos[f] = str(fin)
     r.final = str(final)
     r.capa = str(capa(final, pasta_video / "capa.png"))
-    r.leve = str(versao_leve(final, pasta_video / "leve" / f"{nome}.mp4"))
+    if eh_longo(roteiro):  # YouTube longo sobe o arquivo completo; a versão < 10 MB é só para o navegador
+        r.leve = ""
+    else:
+        r.leve = str(versao_leve(final, pasta_video / "leve" / f"{nome}.mp4"))
     r.lufs_final = lufs(final)
     (pasta_video / "video.json").write_text(json.dumps(asdict(r), ensure_ascii=False, indent=1), encoding="utf-8")
     arquivos = [str(Path(a).relative_to(projeto.pasta)) for a in (r.final, r.so_narracao, r.leve, r.capa,

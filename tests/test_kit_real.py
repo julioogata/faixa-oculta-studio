@@ -135,3 +135,30 @@ def test_formatos_recompostos_no_kit_real(saida: Path, formato: str):
     pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa["css"], colunas=4, escala=0.4, lay=lay)
     (saida / f"modulo6-{formato}.html").write_text(pagina, encoding="utf-8")
     assert para_png(saida / f"modulo6-{formato}.html", saida / f"modulo6-{formato}.png", larg, alt).stat().st_size > 50_000
+
+
+def test_youtube_longo_no_kit_real(saida: Path):
+    """Módulo 7: cenas do perfil longo em 16:9, sem loop, terminando na tela de próximo vídeo, fundo pautado."""
+    from faixa_oculta_studio.desenho.cenas import ler_resposta, montar_codigo
+    from faixa_oculta_studio.desenho.formatos import LAYOUTS
+    from faixa_oculta_studio.desenho.medir import conferir_cenas
+    from faixa_oculta_studio.desenho.moldes import rascunho_por_moldes
+    from faixa_oculta_studio.perfil_longo import problemas_de_fundo
+
+    kit = Kit(Path(KIT).expanduser())
+    lay = LAYOUTS["youtube"]
+    textos = [("", "capa"), ("Em 1997 a Sandy acordou com uma música", "narracao"),
+              ("Noely e o Feio guardaram o segredo", "narracao"), ("SEGUE A FAIXA", "tela_final"), ("", "proximo")]
+    cortes = [Corte(i, i * 2.0, i * 2.0 + 2.0, t, tipo) for i, (t, tipo) in enumerate(textos)]
+    pers = [{"funcao": f, "nome": f.capitalize()} for f in ("sandy", "noely", "feio")]
+    estado = ler_resposta(rascunho_por_moldes(cortes, pers, "A Sandy cantou pra secretária eletrônica", ["SECRETÁRIA"]),
+                          None, len(cortes))
+    cab = cabecalho_build("Teste do módulo 7", 999, cortes, 8.0, "youtube")
+    codigo, _ = montar_codigo(estado, cab.count("\n"))
+    previa = kit.previa_build(cab, codigo)
+    assert "erro" not in previa, previa.get("erro")
+    assert conferir_cenas(cortes, previa, lay) == []
+    assert problemas_de_fundo(previa["cenas"], list(range(len(cortes)))) == []
+    pagina, larg, alt = montar_folha_html(cortes, previa["cenas"], previa["css"], colunas=3, escala=0.4, lay=lay)
+    (saida / "modulo7-youtube-longo.html").write_text(pagina, encoding="utf-8")
+    assert para_png(saida / "modulo7-youtube-longo.html", saida / "modulo7-youtube-longo.png", larg, alt).stat().st_size > 50_000

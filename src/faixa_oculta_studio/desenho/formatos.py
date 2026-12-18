@@ -44,15 +44,17 @@ def layout(nome: str | None) -> Layout:
     return LAYOUTS[nome or "reels"]
 
 
-def regras_do_formato(lay: Layout) -> str:
+def regras_do_formato(lay: Layout, recompor: bool = True) -> str:
     """O que muda nas regras de cena fora do 9:16 (o texto das regras do canal fica como está)."""
     if lay.nome == "reels":
         return ""
-    return (f"FORMATO {lay.descricao}: composição {lay.largura}x{lay.altura}. O cabeçalho já chama fos_formato("
+    base = (f"FORMATO {lay.descricao}: composição {lay.largura}x{lay.altura}. O cabeçalho já chama fos_formato("
             f'"{lay.nome}"), que ajusta W, H, TOP ({lay.topo}), CHAO ({lay.chao}), floor() e R(). Nesta versão valem estas '
             f"medidas no lugar das do 9:16: título da capa entre y={lay.titulo_min:.0f} e y={lay.titulo_max:.0f}; "
-            f"nada de texto na faixa da legenda (y={lay.legenda[0]} a y={lay.legenda[1]}); chão em CHAO; centro em W/2. "
-            "Recomponha cada cena aprovada do 9:16 para este quadro: mesma ordem, mesmos índices, mesmo texto, mesmo plano "
+            f"nada de texto na faixa da legenda (y={lay.legenda[0]} a y={lay.legenda[1]}); chão em CHAO; centro em W/2.")
+    if not recompor:
+        return base + " Distribua personagens e objetos no quadro deitado (lado a lado); os moldes m_* já se ajustam."
+    return base + (" Recomponha cada cena aprovada do 9:16 para este quadro: mesma ordem, mesmos índices, mesmo texto, mesmo plano "
             "de expressões e o mesmo objeto central, com os personagens e objetos redistribuídos no espaço (lado a lado "
             "no 16:9). Nada de esticar nem de pôr a cena vertical no meio com faixas. Os moldes m_* já se ajustam sozinhos.")
 

@@ -47,6 +47,10 @@ class Padrao:
 
     duracao_min_s: float = 45.0
     duracao_max_s: float = 55.0
+    # Perfil YouTube longo (decisão do Julio, 18/12): 3 a 5 minutos, capítulos, sem loop.
+    longo_min_s: float = 180.0
+    longo_max_s: float = 300.0
+    longo_capitulos_min: int = 3
     palavras_alvo_min: int = 140
     palavras_alvo_max: int = 150
     # 140–150 palavras em ~50 s a 1,20x dão ~2,9 palavras por segundo.

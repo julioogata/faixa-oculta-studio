@@ -85,12 +85,14 @@ def _slug(s: str) -> str:
 
 
 Checagem = Callable[[Contexto], tuple[Status, str]]
-_ITENS: list[tuple[str, str, str, Checagem]] = []
+_ITENS: list[tuple[str, str, str, Checagem, tuple[str, ...]]] = []
+SO_REELS = ("reels",)
+SO_LONGO = ("youtube_longo",)
 
 
-def item(id_: str, grupo: str, regra: str) -> Callable[[Checagem], Checagem]:
+def item(id_: str, grupo: str, regra: str, perfis: tuple[str, ...] = ("reels", "youtube_longo")) -> Callable[[Checagem], Checagem]:
     def registrar(fn: Checagem) -> Checagem:
-        _ITENS.append((id_, grupo, regra, fn))
+        _ITENS.append((id_, grupo, regra, fn, perfis))
         return fn
 
     return registrar
@@ -173,7 +175,7 @@ def _num12(c: Contexto) -> tuple[Status, str]:
     return Status.FALHOU, "Nenhum número (ano, quantidade, posição) na narração até os 12s."
 
 
-@item("gancho_meio", ANTI, "Gancho do meio entre 20–30s: detalhe novo que segura quem já viu metade")
+@item("gancho_meio", ANTI, "Gancho do meio entre 20–30s: detalhe novo que segura quem já viu metade", SO_REELS)
 def _gancho(c: Contexto) -> tuple[Status, str]:
     cenas = [x for x in c.roteiro.parte_a.cenas if "gancho" in x.rotulo]
     if not cenas:
@@ -184,7 +186,7 @@ def _gancho(c: Contexto) -> tuple[Status, str]:
     return Status.FALHOU, f"O gancho do meio está em {x.inicio_s:g}–{x.fim_s:g}s, fora de 20–30s."
 
 
-@item("virada_30_45", ANTI, "Virada/resposta concreta com data e número entre 30–45s")
+@item("virada_30_45", ANTI, "Virada/resposta concreta com data e número entre 30–45s", SO_REELS)
 def _virada(c: Contexto) -> tuple[Status, str]:
     trecho = texto_entre(c.tempos, 30, 45)
     anos, nums = tem_ano(trecho), tem_numero_concreto(trecho)
@@ -228,7 +230,7 @@ def _pedidos(c: Contexto) -> tuple[Status, str]:
     return (Status.OK, "Presente.") if ok else (Status.FALHOU, "Falta \"Qual música você quer na próxima? Pede nos comentários\".")
 
 
-@item("loop", ANTI, "Loop fechado: última cena/frase conecta com a primeira")
+@item("loop", ANTI, "Loop fechado: última cena/frase conecta com a primeira", SO_REELS)
 def _loop(c: Contexto) -> tuple[Status, str]:
     cenas = c.roteiro.parte_a.cenas
     if not cenas:
@@ -285,7 +287,7 @@ def _seguir(c: Contexto) -> tuple[Status, str]:
     return Status.OK, "Só na tela e na legenda."
 
 
-@item("duracao", PADRAO, "Duração 45–55s; em 1,20x, mirar 140–150 palavras")
+@item("duracao", PADRAO, "Duração 45–55s; em 1,20x, mirar 140–150 palavras", SO_REELS)
 def _duracao(c: Contexto) -> tuple[Status, str]:
     p = c.config.padrao
     n = len(palavras(c.narracao))
@@ -413,6 +415,52 @@ class Validacao:
         }
 
 
+# ----------------------------------------------------------------- perfil YouTube longo (módulo 7)
+@item("duracao_longo", PADRAO, "YouTube longo: 3 a 5 minutos de vídeo", SO_LONGO)
+def _duracao_longo(c: Contexto) -> tuple[Status, str]:
+    p = c.config.padrao
+    fala = c.tempos[-1].fim_s if c.tempos else 0.0
+    total = fala + (p.tela_final_s if c.tempos_reais else 0.0)
+    resumo = f"{len(palavras(c.narracao))} palavras, {total / 60:.1f} min ({'áudio gravado' if c.tempos_reais else 'estimativa'}; " \
+             f"padrão {p.longo_min_s / 60:g}–{p.longo_max_s / 60:g} min)."
+    if p.longo_min_s <= total <= p.longo_max_s:
+        return Status.OK, resumo
+    if not c.tempos_reais and p.longo_min_s * .85 <= total <= p.longo_max_s * 1.1:
+        return Status.CONFERIR, resumo + " A duração real sai da narração gravada."
+    return Status.FALHOU, resumo + " Fora do padrão."
+
+
+@item("capitulos", ANTI, "YouTube longo: capítulos com gancho, conflito e virada em cada um", SO_LONGO)
+def _capitulos(c: Contexto) -> tuple[Status, str]:
+    from ..perfil_longo import capitulos
+
+    caps = capitulos(c.roteiro)
+    minimo = c.config.padrao.longo_capitulos_min
+    if len(caps) < minimo:
+        return Status.FALHOU, (f"{len(caps)} capítulo(s) marcados na Parte A (mínimo {minimo}); marque a cena que abre "
+                               "cada um com 'capítulo N — Título'.")
+    if caps[0].inicio_s > 0.5:
+        return Status.FALHOU, f"O primeiro capítulo começa em {caps[0].inicio_s:g}s; tem que começar no 0s (regra do YouTube)."
+    faltas = [f"cap. {k.numero} sem {', '.join(k.faltam)}" for k in caps if k.faltam]
+    if faltas:
+        return Status.FALHOU, "; ".join(faltas) + "."
+    return Status.OK, " | ".join(f"{k.numero}. {k.titulo} ({k.inicio_s:g}s)" for k in caps)
+
+
+@item("fim_proximo_video", ANTI, "YouTube longo: sem loop; termina na tela de próximo vídeo", SO_LONGO)
+def _proximo(c: Contexto) -> tuple[Status, str]:
+    cenas = c.roteiro.parte_a.cenas
+    if not cenas:
+        return Status.FALHOU, "Sem cenas na Parte A."
+    ult = cenas[-1]
+    texto = _norm(ult.rotulo + " " + ult.descricao)
+    if "loop" in texto or "primeiro frame" in texto:
+        return Status.FALHOU, "A última cena volta para a capa (loop); no YouTube longo ela é a tela de próximo vídeo."
+    if "proximo video" in texto or "tela final" in texto:
+        return Status.OK, f"Cena {ult.numero}: {ult.descricao[:90]}"
+    return Status.FALHOU, "A última cena não diz que é a tela de próximo vídeo."
+
+
 def ler_historico(config: Config) -> tuple[str, list[str]]:
     """Texto do histórico de posts e nomes dos vídeos e roteiros antigos."""
     pasta = config.pastas.faixa_oculta
@@ -438,14 +486,17 @@ def validar(roteiro: Roteiro, config: Config, historico: str | None = None,
         tempos = estimar_tempos(roteiro.parte_b.narracao, config.padrao.palavras_por_segundo)
     ctx = Contexto(roteiro, tempos, config, historico, videos_existentes, tempos_reais)
     resultados = []
-    for id_, grupo, regra, fn in _ITENS:
+    perfil = getattr(roteiro, "perfil", "reels") or "reels"
+    for id_, grupo, regra, fn, perfis in _ITENS:
+        if perfil not in perfis:
+            continue
         status, detalhe = fn(ctx)
         resultados.append(Resultado(id_, grupo, regra, status, detalhe))
     return Validacao(resultados)
 
 
-def ids_dos_itens() -> list[str]:
-    return [i[0] for i in _ITENS]
+def ids_dos_itens(perfil: str | None = None) -> list[str]:
+    return [i[0] for i in _ITENS if perfil is None or perfil in i[4]]
 
 
 __all__ = ["Status", "Resultado", "Validacao", "validar", "ler_historico", "ids_dos_itens"]

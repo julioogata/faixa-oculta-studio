@@ -9,7 +9,7 @@ def _status(v):
 def test_belchior_passa(config, texto_belchior):
     v = validar(ler_roteiro_ab(texto_belchior), config)
     assert not v.bloqueia, v.relatorio()
-    assert len(v.resultados) == len(ids_dos_itens())
+    assert len(v.resultados) == len(ids_dos_itens("reels"))
     s = _status(v)
     assert s["payoff_3s"] is Status.OK
     assert s["virada_30_45"] is Status.OK

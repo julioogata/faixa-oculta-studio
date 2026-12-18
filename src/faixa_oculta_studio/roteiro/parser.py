@@ -199,6 +199,11 @@ def eh_formato_ab(texto: str) -> bool:
     return bool(_RE_PARTE_A.search(texto) and _RE_PARTE_B.search(texto))
 
 
+def perfil_do_texto(texto: str) -> str:
+    """'Perfil: YouTube longo' (ou 'Formato: YouTube longo') no roteiro marca o perfil longo."""
+    return "youtube_longo" if re.search(r"(?:Perfil|Formato)\s*:\s*(?:v[íi]deo\s+)?(?:youtube\s+)?longo", texto, re.I) else "reels"
+
+
 def ler_roteiro_ab(texto: str) -> Roteiro:
     """Separa um roteiro A/B nas partes do modelo. Não corrige nada do texto."""
     texto = normalizar_aspas(texto.replace("\r\n", "\n").replace("\f", "\n"))
@@ -208,7 +213,7 @@ def ler_roteiro_ab(texto: str) -> Roteiro:
             "Este texto não está no formato A/B (faltam os títulos 'PARTE A' e 'PARTE B', nessa ordem).",
             "Mande no formato A/B ou peça a conversão de texto livre, que eu mostro para você aprovar.",
         )
-    r = Roteiro(origem="ab")
+    r = Roteiro(origem="ab", perfil=perfil_do_texto(texto))
     _cabecalho(texto[: ma.start()], r)
     _parte_a(texto[ma.end(): mb.start()], r)
     _parte_b(texto[mb.end():], r)

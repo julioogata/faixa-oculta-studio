@@ -192,3 +192,24 @@ def m_tela_final(i, apelido, linhas, spec=None, fundo="pautado"):
     js = lambda d: (_m_fundo_js(i, fundo, d) + "".join(pop(f"#tf{i}{j}", round(.05 + .25 * j, 2)) for j in range(len(linhas)))
                     + (_m_vida(f"p{i}", spec[1], d) if spec else ""))
     return sid, arte, over, js
+
+
+def m_proximo(i, apelido, linhas=("ASSISTA O", "PRÓXIMO VÍDEO"), spec=None, fundo="pautado"):
+    """YouTube longo: tela de próximo vídeo (sem loop). Texto e personagem à esquerda apontando; o lado direito fica
+    livre, com uma moldura tracejada onde o YouTube põe o elemento de tela final."""
+    sid = f"c{i}-{apelido}"
+    k = _mk()
+    deitado = W > H
+    xm, ym, wm, hm = (W * .52, H * .2, W * .42, H * .5) if deitado else (W * .1, H * .5, W * .8, H * .25)
+    arte = _m_fundo(i, fundo) + (f'<rect id="pv{i}" x="{xm:.0f}" y="{ym:.0f}" width="{wm:.0f}" height="{hm:.0f}" rx="18" '
+                                  f'fill="#FBF8EF" fill-opacity=".55" stroke="{INK}" stroke-width="6" stroke-dasharray="26 16"/>')
+    if spec:
+        x = W * (.3 if deitado else .5)
+        arte += _m_ator(spec, f"p{i}", x, _mpe(), .75 * k, "tres_quartos" if deitado else "frente", arm_r=(-60, "point"))
+    larg = f"left:{round(W * .03)}px;right:{round(W * .5)}px;" if deitado else ""
+    destaque = lambda j, l: ORD(l) if j == len(linhas) - 1 and "<" not in l else l  # noqa: E731
+    over = "".join(big(f"pv{i}t{j}", destaque(j, l), round(H * (.12 if deitado else .2)) + round(118 * k * j),
+                       round(110 * k), larg) for j, l in enumerate(linhas))
+    js = lambda d: (_m_fundo_js(i, fundo, d) + "".join(pop(f"#pv{i}t{j}", round(.05 + .2 * j, 2)) for j in range(len(linhas)))
+                    + esc(f"#pv{i}", .3) + (_m_vida(f"p{i}", spec[1], d) if spec else ""))
+    return sid, arte, over, js
