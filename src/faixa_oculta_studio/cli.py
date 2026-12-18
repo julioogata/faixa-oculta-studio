@@ -65,6 +65,11 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("pacote", help="gera legenda, título, fontes e conferência do projeto")
     s.add_argument("projeto")
 
+    s = sub.add_parser("referencia", help="rede de segurança: vídeo de referência e conferência do que mudou")
+    s.add_argument("acao", choices=["criar", "conferir"])
+    s.add_argument("--numero", default="50", help="vídeo do kit usado como referência (padrão: 50)")
+    s.add_argument("--render", action="store_true", help="na conferência, renderiza de novo e compara cena a cena")
+
     s = sub.add_parser("mcp", help="inicia o servidor MCP para agentes online")
     s.add_argument("--http", action="store_true", help="HTTP em 127.0.0.1 (para usar atrás de túnel com senha)")
     s.add_argument("--porta", type=int, default=8765)
@@ -120,6 +125,16 @@ def main(argv: list[str] | None = None) -> int:
             from .projeto import Projeto
 
             _imprimir(gerar_pacote(Projeto.abrir(config, args.projeto)))
+        elif args.comando == "referencia":
+            from . import referencia
+
+            if args.acao == "criar":
+                r = referencia.criar_referencia(config, args.numero)
+                _imprimir({k: v for k, v in r.items() if k not in ("impressoes", "cenas", "quadros")})
+            else:
+                r = referencia.conferir_referencia(config, args.numero, renderizar=args.render)
+                _imprimir(r)
+                return 0 if r["igual"] else 3
         elif args.comando == "mcp":
             from .mcp_servidor import rodar
 

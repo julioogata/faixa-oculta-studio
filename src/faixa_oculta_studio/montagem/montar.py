@@ -78,12 +78,17 @@ def preparar_composicao(config: Config, projeto: Projeto) -> Path:
         if (kit / nome).exists():
             shutil.copyfile(kit / nome, pasta / nome)
     (pasta / "meta.json").write_text(json.dumps({"id": projeto.id, "name": projeto.id}), encoding="utf-8")
+    projeto.log.info("video", rodar_build(pasta))
+    return pasta
+
+
+def rodar_build(pasta: Path, dica: str = "Refaça as cenas (gerar_cenas) e aprove de novo.") -> str:
+    """Roda o build.py da composição (gera compositions/ e index.html) e devolve a última linha que ele imprimiu."""
     r = subprocess.run([sys.executable, "build.py"], cwd=pasta, capture_output=True, text=True, timeout=300)
     if r.returncode != 0 or not (pasta / "index.html").exists():
         ultima = ((r.stderr or r.stdout).strip().splitlines() or ["sem detalhes"])[-1]
-        raise ErroStudio(f"O build.py das cenas não rodou: {ultima}", "Refaça as cenas (gerar_cenas) e aprove de novo.")
-    projeto.log.info("video", (r.stdout.strip().splitlines() or ["composição montada"])[-1])
-    return pasta
+        raise ErroStudio(f"O build.py das cenas não rodou: {ultima}", dica)
+    return (r.stdout.strip().splitlines() or ["composição montada"])[-1]
 
 
 def capa(video: Path, saida: Path) -> Path:
