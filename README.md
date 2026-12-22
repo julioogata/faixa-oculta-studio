@@ -24,6 +24,11 @@ texto fora da tela, loop igual à capa) refazendo só a cena que falhou; cache d
 moldes locais (cenas sem IA); formatos 16:9, 1:1 e 4:5 recompostos; perfil YouTube longo; texto livre e
 revisão independente do roteiro.
 
+Atualização (22/12/2026): mesa de som (música abre nas pausas e na tela final, sobe na frase certa, efeitos próprios,
+estéreo e volume final sempre em -14 LUFS); câmera lenta e piscadas; conferência do vídeo pronto com folha de movimento;
+prévia rápida; render reaproveitado; três opções de abertura e capa; aprendizado com os números dos posts;
+`fos produzir`, que faz sozinho o que não depende de você.
+
 ## Instalar (no Mac)
 
 ```bash
@@ -70,6 +75,20 @@ fos cenas <projeto> --formato youtube  # recompõe as cenas 9:16 aprovadas em 16
 ./teste-mac.sh [--render]              # teste real no Mac (com --render: 6 s em cada formato)
 ```
 
+Som, conferência e produção em sequência:
+
+```bash
+fos produzir <projeto> --audio narracao.m4a --musica musica.mp3   # faz o que der e para onde precisa de você
+fos previa <projeto> --inicio 10 --fim 16   # rascunho rápido para olhar o movimento (não muda a etapa)
+fos som <projeto> --musica outra.mp3        # refaz só o som em segundos, sem renderizar
+fos som video-so-narracao.mp4 --musica m.mp3   # som novo num vídeo antigo (o original não muda)
+fos aberturas <projeto>                     # 3 aberturas e capas; depois --resposta opcoes.json e --escolher 2
+fos desempenho numeros.csv                  # CSV com vídeo e retenção/visualizações; gera aprendizados.md
+```
+
+O vídeo pronto é medido em `video/qualidade/` (`qualidade.md` e `movimento.png`, com começo, meio e fim de cada cena).
+Volumes, efeitos e movimento se ajustam ou se desligam em `[som]` e em `[geracao] vida`.
+
 Perfil YouTube longo: no roteiro, `Perfil: YouTube longo`; a cena que abre cada capítulo leva o rótulo
 `capítulo N — Título`, e cada capítulo tem cenas marcadas gancho, conflito e virada. O pacote gera
 `descricao-youtube.txt` com a legenda SEO e os capítulos.
@@ -84,6 +103,15 @@ A narração padrão é a faixa que você anexa (m4a, mp3, wav...). Ela não é 
 ```bash
 fos narracao <projeto> ~/Downloads/narracao.mp3            # --tratar-voz para gravação de celular
 ```
+
+Ainda não gravou? `fos narracao <projeto> --guia` usa a voz do próprio computador (no Mac, a voz em português do
+sistema) para você ver o vídeo inteiro. É provisória: não é aprovada sozinha e não substitui uma gravação sua.
+
+Quando gravar, mande a sua por cima: `fos produzir <projeto> --audio narracao.m4a`. Depois disso a voz-guia não entra mais no
+lugar dela. Se a transcrição falhar, a narração que já estava no projeto fica como estava.
+
+Refazer uma etapa tira o OK das que dependem dela (narração ou personagens: cenas, vídeo e pacote; cenas: vídeo e pacote;
+vídeo ou som: pacote). Nenhum arquivo é apagado, e as cenas aprovadas com a mesma fala são reaproveitadas.
 
 Sai `audio/cenas.txt` com uma cena por frase (o corte nunca cai no meio da frase), as batidas
 visuais dentro de cada cena (nenhum trecho passa de 4 s sem mudança) e as diferenças entre o
@@ -104,7 +132,7 @@ grava o pedido em `personagens/pedido.md`, e `fos entregar PROJETO personagens r
 A chave nunca passa pelo MCP. Nos dois modos a IA escreve no traço do kit, sem mudar o kit:
 
 ```
-fos personagens 2026-12-18-belchior   # personagens/personagensNN.py + ficha.png (4 expressões, 3 poses)
+fos personagens 2026-12-18-belchior   # personagens/personagensNN.py + ficha.png (8 expressões, 3 poses)
 fos aprovar 2026-12-18-belchior personagens
 fos cenas 2026-12-18-belchior         # cenas/build.py + folha.png (uma miniatura por corte)
 ```
@@ -116,7 +144,8 @@ por vídeo (Claude Opus 5.5), somado em `estado.json` → `custos_estimados`. Se
 a API tenta sozinha um modelo reserva (fallback ligado por padrão).
 
 Ferramentas: `enviar_roteiro`, `validar_padrao`, `enviar_narracao`, `gerar_personagens`,
-`entregar_personagens`, `gerar_cenas`, `entregar_cenas`, `montar_video`, `status_do_projeto`, `listar_projetos`, `aprovar_etapa`.
+`entregar_personagens`, `gerar_cenas`, `entregar_cenas`, `montar_video`, `previa_video`, `refazer_som`,
+`opcoes_de_abertura`, `entregar_aberturas`, `escolher_abertura`, `desempenho`, `produzir`, `status_do_projeto`, `listar_projetos`, `aprovar_etapa`.
 
 Claude Desktop (no Mac): em Configurações > Desenvolvedor > Editar configuração, acrescente:
 
@@ -135,8 +164,37 @@ Para agentes na web (ChatGPT etc.), `fos mcp --http` abre o servidor só em 127.
 para fora exige um túnel com senha, que só será montado com o seu OK.
 As chaves de API nunca passam pelo MCP.
 
+## Kit próprio do Studio
+
+O Studio traz um kit completo de desenho (`src/faixa_oculta_studio/kit_proprio`): bonecos, cenários (rua, vitrine,
+nove janelões, mapa, palco), objetos, movimento e legenda karaoke, com as fontes e o GSAP dentro (licenças junto).
+É um desenho novo, no mesmo padrão visual do canal; o seu kit continua sendo o padrão e não é tocado. Para usar o
+do Studio, ponha `kit = "studio"` em `[pastas]` no config.toml. O `CATALOGO.md` da pasta lista as peças.
+
+O vídeo do Belchior em `exemplos/belchior/` (cenas e trilha original geradas por código) foi feito inteiro com ele.
+
+## Linguagem de cinema
+
+O padrão que o Julio aprovou em 20 e 21/12/2026, trazido do Studio do Mac para cá. O visual do canal não muda; muda onde a câmera
+está e como ela anda.
+
+- **Enquadramentos**: contra-plongée, plongée, close, plano holandês, sobre o ombro, plano aberto e mão gigante vindo na câmera. Pelo
+  menos 4 por vídeo e nunca o mesmo em cortes seguidos.
+- **Câmeras** em 4 camadas (fundo, meio, personagem, frente): crash zoom, contra, whip, dolly zoom, órbita e rampa, no máximo 8 por
+  vídeo e nunca em cortes seguidos; entre elas, empurra, recua e varre, que chegam na palavra, passam um pouco e assentam.
+- **Personagens**: 8 expressões, reação do rosto antes da palavra, cabelo com atraso, respiração e 8 ações (carimbar, bater a porta,
+  rasgar, expulsar, amassar, virar as costas, cantar, comemorar).
+- **Emendas** (novo): `sai="esquerda"` numa cena e `entra="esquerda"` na seguinte. O corte cai no meio do movimento.
+
+Peças em `desenho/pecas/`: 993 (ponte com o kit), 995 (enquadramentos, câmeras, ações), 999 (rostos), 9990 (easing) e 9991 (emendas
+e cena livre `fos_cine`). As regras que o Studio cobra estão em `desenho/cinema.py`; a cena que foge volta para corrigir. Nos outros
+formatos (16:9, 1:1, 4:5) valem os moldes simples. Exemplo: o #52
+inteiro (`videos/52-chop-suey`), 24 cenas dirigidas assim.
+
+De onde veio cada ideia das habilidades do GitHub: `CREDITOS.md`.
+
 ## Testes
 
 ```bash
-pytest
+pytest -n auto   # em paralelo (ou só pytest)
 ```

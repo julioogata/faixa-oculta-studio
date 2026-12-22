@@ -29,6 +29,7 @@ from ..ia import ClienteBase, Pedido
 from ..projeto import Projeto
 from .formatos import LAYOUTS, Layout, regras_do_formato
 from .kit import ErroDesenho, Kit, conferir_codigo
+from . import cinema
 from .personagens import EXPRESSOES
 from .rasterizar import ErroRasterizar, para_png
 
@@ -51,6 +52,23 @@ Regras do canal que valem para toda cena:
 - Chamada para seguir só na tela (textos da tela final), nunca na narração.
 - A animação mexe a cena o tempo todo (o kit tem osc, headbob, slam, pop, jig...). Nenhum trecho parado.
 - Não chame finish(); não abra arquivos; não importe módulos. AUDIO, DUR e T já estão definidos.
+
+Linguagem de cinema (padrão do canal; o visual não muda, muda onde a câmera está e como ela anda):
+- Toda cena de narração usa *m_cine(i, apelido, fundo, atores, objeto=, carimbo=, quando=, plano=, camera=, acao=, ...) ou,
+  quando o desenho é próprio, *fos_cine(i, apelido, fundo=, meio=, ator=, frente=, over=, js=, plano=, camera=, quando=, foco=).
+  As 4 camadas andam em velocidades diferentes (profundidade). Título, carimbo e legenda ficam parados. O fundo passa 60 px do quadro.
+- Enquadramento (plano), pelo menos 4 no vídeo e nunca o mesmo em cortes seguidos: contra (câmera no chão, quem manda),
+  plongee (de cima, quem perde), extremo (close no rosto), holandes (torto, algo errado), ombro (por cima do ombro),
+  aberto (pequeno no espaço vazio), forcada (mão ou objeto gigante na câmera, no máximo 4), perto, medio.
+  Em desenho próprio, fos_no_plano(plano, (funcao, "expressao"), pid, x, pe, s) deforma o personagem.
+- Câmera ousada, no máximo 8 no vídeo, nunca em cortes seguidos: crash (choque, vilão), contra (virada), whip (dois
+  personagens), dolly (revelação), orbita (objeto no desfecho), rampa (gesto forte). Entre elas: empurra, recua, varre ou leve.
+- A câmera CHEGA na palavra (quando=segundo da palavra), passa um pouco e assenta. Nada anda em velocidade constante.
+  Antes do golpe mais forte, a cena quase para por um instante.
+- Emenda: 3 a 6 por vídeo, só entre cenas ligadas. sai="esquerda" numa cena pede entra="esquerda" na seguinte (também direita,
+  cima, baixo, dentro). O corte cai no meio do movimento. Escolha uma direção principal e guarde a contrária para a volta no tempo.
+- Todo efeito tem causa no mesmo quadro: o papel voa porque o carimbo bateu. O objeto da história atravessa os cortes no
+  mesmo lugar da tela. Se o roteiro disser a câmera da cena, é essa que vale.
 
 Expressão planejada por cena (rosto aprovado na ficha):
 - Antes de desenhar, planeje em 'cenas' cada personagem de cada cena: função, pid, expressão, ângulo e o motivo,
@@ -156,6 +174,9 @@ def montar_cortes(sincronia: dict[str, Any], palavras: list[dict[str, Any]], tex
     for i, (a, b) in enumerate(zip(limites, limites[1:])):
         fala = " ".join(p["text"] for p in palavras if a - 0.01 <= p["start"] < b - 0.01)
         cortes.append(Corte(i, a, b, fala, "capa" if i == 0 else "narracao"))
+    if total - audio < 0.05:  # tela_final_s = 0: a fala vai até o corte e o próprio último corte fecha o loop
+        cortes[-1].tipo = "loop" if loop else "proximo"
+        return cortes
     n_final = len(textos_tela_final) + 1
     passo = (total - audio) / n_final
     for k in range(n_final):
@@ -314,6 +335,13 @@ def _problemas_estrutura(cortes: list[Corte], previa: dict[str, Any]) -> list[di
     for s in sorted({s for s in sids if sids.count(s) > 1}):
         problemas.append({"cena": -1, "problema": f"o nome de cena '{s}' se repete"})
     return problemas
+
+
+def conferir_camera(cortes: list[Corte], previa: dict[str, Any]) -> list[dict[str, Any]]:
+    """Enquadramentos, câmeras e emendas contra o padrão de cinema do canal (regras em cinema.py)."""
+    por_inicio = {round(c["inicio"], 2): c.get("cinema") for c in previa.get("cenas", [])}
+    return cinema.conferir([(c.indice, c.fim_s - c.inicio_s, json.loads(por_inicio.get(round(c.inicio_s, 2)) or "{}"), c.tipo)
+                            for c in cortes if c.tipo in ("capa", "narracao", "loop")])
 
 
 _MARCA = re.compile(r'data-fos-ator="([^"]+)" data-fos-pid="([^"]+)" data-fos-expressao="([^"]+)" data-fos-angulo="([^"]+)"')
@@ -493,8 +521,10 @@ def _cena_da_linha(erro: str, trechos: list[tuple[int, int, int]]) -> int:
 
 def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit | None = None,
                 conferir_visual: bool = True, limite: int | None = None, medir_layout: bool = True,
-                formato: str = "reels") -> ResultadoCenas:
-    """Gera as cenas e confere cena a cena; quando só algumas falham, pede de novo só essas."""
+                formato: str = "reels", entrega: bool = False) -> ResultadoCenas:
+    """Gera as cenas e confere cena a cena; quando só algumas falham, pede de novo só essas.
+
+    entrega=True: o cliente traz um desenho novo já feito, que vale mais que as cenas aprovadas guardadas."""
     from .medir import conferir_cenas
 
     kit = kit or Kit(config.pastas.kit)
@@ -517,7 +547,7 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
     gasto_inicial = cliente.gasto_usd
     correcao, problemas, aprovado, obs, avisos = "", [], False, "", []
     refazer: dict[int, list[str]] = dict(refazer_inicial)
-    pular_ia = reuso is not None and not refazer_inicial  # tudo aprovado: só confere de novo, sem IA
+    pular_ia = reuso is not None and not refazer_inicial and not entrega  # tudo aprovado: só confere de novo, sem IA
     proximo: Pedido | None = None
     tentativa = 0
     aprovados = {x["funcao"] for x in pers.get("personagens", [])}
@@ -562,6 +592,8 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
             por_inicio = {round(x["inicio"], 2): x for x in previa.get("cenas", [])}
             pares = [(c.indice, por_inicio[round(c.inicio_s, 2)]) for c in cortes if round(c.inicio_s, 2) in por_inicio]
             problemas = problemas_de_fundo([p[1] for p in pares], [p[0] for p in pares])
+        if not problemas and not ja_aprovadas:
+            problemas = conferir_camera(cortes, previa)
         if not problemas and medir_layout:
             try:
                 problemas = conferir_cenas(cortes, previa, ctx.lay)

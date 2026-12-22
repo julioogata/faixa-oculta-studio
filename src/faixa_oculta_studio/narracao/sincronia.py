@@ -15,6 +15,7 @@ from ..roteiro.texto import FraseTemporizada
 from .alinhar import Palavra
 
 FIM_DE_FRASE = (".", "?", "!")
+CENA_MIN_S = 0.6
 RESPIRO = (",", ";", ":", ".", "?", "!", "—")
 
 
@@ -94,6 +95,8 @@ def sincronizar(palavras: list[Palavra], cena_max_s: float = 4.0, batida_min_s: 
         for anterior, p in zip(ps, ps[1:]):
             respira = anterior.text.endswith(RESPIRO) or p.start - anterior.end >= 0.2
             d = p.start - ultima
+            if ps[-1].end - p.start < CENA_MIN_S:  # sobraria uma cena relâmpago no fim da frase
+                break
             if (respira and d >= batida_min_s) or d >= batida_max_s:
                 ultima = _q(p.start)
                 batidas.append(ultima)
@@ -122,7 +125,10 @@ def cenas_em_texto(s: Sincronia) -> str:
     for c in s.cenas:
         bat = f"  batidas em {', '.join(f'{b:.2f}' for b in c.batidas_s)}" if c.batidas_s else ""
         linhas.append(f"[{c.inicio_s:6.2f}–{c.fim_s:6.2f}] cena {c.indice + 1}: {c.texto}{bat}")
-    linhas.append(f"[{s.audio_s:6.2f}–{s.total_s:6.2f}] tela final, sem narração, volta ao primeiro frame (loop)")
+    if s.total_s - s.audio_s < 0.05:
+        linhas.append("Sem tela final: a fala vai até o corte e o último corte fecha o loop")
+    else:
+        linhas.append(f"[{s.audio_s:6.2f}–{s.total_s:6.2f}] tela final, sem narração, volta ao primeiro frame (loop)")
     for a in s.avisos:
         linhas.append(f"AVISO: {a}")
     return "\n".join(linhas) + "\n"

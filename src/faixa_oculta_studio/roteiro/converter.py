@@ -92,9 +92,10 @@ def _checklist_em_texto(perfil: str) -> str:
     return "CHECKLIST DO PADRÃO (não mude):\n" + "\n".join(f"- {regra}" for _, _, regra, _, perfis in _ITENS if perfil in perfis)
 
 
-def pedido_conversao(texto_livre: str, perfil: str = "reels") -> Pedido:
+def pedido_conversao(texto_livre: str, perfil: str = "reels", pistas: str = "") -> Pedido:
     regras = REGRAS_CONVERSAO + ("\n\n" + REGRAS_CONVERSAO_LONGO if perfil == "youtube_longo" else "")
     fixo = [regras, _checklist_em_texto(perfil), "MODELO (roteiro A/B aprovado do canal):\n\n" + MODELO_AB.read_text(encoding="utf-8")]
+    fixo += [pistas] if pistas else []
     return Pedido(fixo=fixo, mensagem="TEXTO LIVRE DO JULIO:\n\n" + texto_livre.strip(), esquema=ESQUEMA_CONVERSAO,
                   esforco="high", max_tokens=32000)
 

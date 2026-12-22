@@ -215,3 +215,33 @@ def test_render_de_verdade_por_formato(saida: Path, tmp_path: Path, formato: str
                             "stream=width,height", "-of", "csv=p=0", str(video)], capture_output=True, text=True).stdout.strip()
     (saida / f"modulo6-render-{formato}.txt").write_text(f"{sonda} em {gasto:.0f}s\n", encoding="utf-8")
     assert sonda == f"{FORMATOS[formato].largura},{FORMATOS[formato].altura}"
+
+
+def test_vida_encontra_a_linha_do_tempo_do_kit_real(tmp_path: Path):
+    """Câmera e piscadas dependem de o kit registrar cada cena em window.__timelines e desenhar em svg.art."""
+    import json
+    import subprocess
+
+    from faixa_oculta_studio.desenho.kit import pecas_studio
+    from faixa_oculta_studio.montagem.montar import rodar_build
+    from faixa_oculta_studio.montagem.vida import aplicar_vida, cenas_do_index
+
+    pasta = tmp_path / "composicao"
+    (pasta / "assets").mkdir(parents=True)
+    (pasta / "compositions").mkdir()
+    os.symlink(Path(KIT).expanduser(), tmp_path / "kit", target_is_directory=True)
+    for nome, codigo in pecas_studio().items():
+        (pasta / nome).write_text(codigo, encoding="utf-8")
+    cortes = [Corte(i, i * 2.0, i * 2.0 + 2.0, t, "narracao") for i, (t, _, _) in enumerate(CENAS_EXPRESSAO)]
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", "8",
+                    str(pasta / "assets" / "narracao.wav")], check=True)
+    (pasta / "assets" / "palavras.json").write_text(json.dumps([{"text": "ACORDOU!", "start": 0.1, "end": 0.6}]))
+    codigo = "".join(f'add({i}, "c{i}-t", {arte}, cst("st{i}", "{t}", TOP, 110), lambda d: "")\n'
+                     for i, (t, arte, _) in enumerate(CENAS_EXPRESSAO))
+    (pasta / "build.py").write_text(cabecalho_build("Vida", 999, cortes, 8.0) + codigo + "\nfinish()\n", encoding="utf-8")
+    rodar_build(pasta)
+    assert aplicar_vida(pasta, [{"inicio_s": c.inicio_s, "tipo": c.tipo} for c in cortes]) == len(cortes)
+    for cena in cenas_do_index(pasta / "index.html"):
+        texto = (pasta / cena["arquivo"]).read_text(encoding="utf-8")
+        do_kit = texto.split('<script data-fos-vida')[0]
+        assert "__timelines" in do_kit and 'class="art"' in do_kit and "-eyes" in do_kit

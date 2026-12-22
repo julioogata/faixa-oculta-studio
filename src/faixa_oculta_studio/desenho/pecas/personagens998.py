@@ -25,6 +25,8 @@ def _mpe(extra=175):
 
 
 def _m_fundo(i, fundo):
+    if fundo in FOS_FUNDOS:
+        return fos_fundo(i, fundo)
     if fundo not in MOLDE_FUNDOS:
         raise ValueError(f"fundo fora dos moldes: {fundo}")
     cores = MOLDE_FUNDOS[fundo]

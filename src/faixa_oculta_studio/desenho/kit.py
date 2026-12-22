@@ -225,7 +225,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 exec(open(os.path.join(HERE, "..", "kit", "carregar.py")).read())
 _cenas = []
 def scene(sid, d, art, html_over, js, dark=False, **kw):
-    _cenas.append({"sid": sid, "d": d, "art": art, "over": html_over, "dark": bool(dark), "js_ok": isinstance(js, str)})
+    _cenas.append({"sid": sid, "d": d, "art": art, "over": html_over, "dark": bool(dark), "js_ok": isinstance(js, str),
+                   "cinema": (re.findall(r"/\* fos-cine (\{.*?\}) \*/", js if isinstance(js, str) else "") or [""])[0]})
 def finish():
     pass
 _saida = {"cenas": [], "css": globals().get("CSS", "")}

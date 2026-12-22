@@ -54,7 +54,8 @@ def main(argv: list[str] | None = None) -> int:
 
     s = sub.add_parser("narracao", help="importa a sua faixa de narração e sincroniza com o roteiro")
     s.add_argument("projeto")
-    s.add_argument("audio", help="arquivo da narração (m4a, mp3, wav...)")
+    s.add_argument("audio", nargs="?", help="arquivo da narração (m4a, mp3, wav...)")
+    s.add_argument("--guia", action="store_true", help="voz provisória do computador, só para ver o rascunho")
     s.add_argument("--tratar-voz", action="store_true", help="limpa a gravação de celular (como o tratar_voz.sh)")
     s.add_argument("--velocidade", type=float, default=None, help="acelerar a faixa (padrão: não mexe)")
     s.add_argument("--transcricao", default=None, help="usar uma transcrição que já existe (transcript.json)")
@@ -75,10 +76,30 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("video", help="monta e renderiza o vídeo no Mac (só narração, com música, capa e versão leve)")
     s.add_argument("projeto")
     s.add_argument("--musica", help="arquivo da música-tema (padrão: musica.mp3 na pasta do projeto)")
+    s = sub.add_parser("previa", help="prévia rápida do vídeo (rascunho) para conferir o movimento antes do render final")
+    s.add_argument("projeto")
+    s.add_argument("--inicio", type=float, help="segundo inicial (padrão: o começo)")
+    s.add_argument("--fim", type=float, help="segundo final (padrão: o fim)")
+    s = sub.add_parser("som", help="refaz só o som (música, efeitos, volume), sem renderizar de novo")
+    s.add_argument("projeto", help="projeto do Studio, ou o arquivo .mp4 de um vídeo antigo só com narração")
+    s.add_argument("--musica", help="arquivo da música-tema")
+    s.add_argument("--volume", type=float, help="só para arquivo .mp4: volume da música, 0 a 100")
+    s = sub.add_parser("aberturas", help="três opções de abertura e capa para você escolher")
+    s.add_argument("projeto")
+    s.add_argument("--resposta", help="arquivo .json com as opções escritas pelo Claude (modo assinatura)")
+    s.add_argument("--escolher", type=int, help="aplica a opção no roteiro (que volta a esperar o seu OK)")
+    s = sub.add_parser("desempenho", help="aprende com os números dos posts (CSV com vídeo e retenção/visualizações)")
+    s.add_argument("arquivo", nargs="?", help="CSV para importar; sem ele, só refaz a análise")
+    s = sub.add_parser("produzir", help="faz sozinho todas as etapas que der e para onde precisa de você")
+    s.add_argument("projeto")
+    s.add_argument("--audio", help="a sua gravação da narração")
+    s.add_argument("--tratar-voz", action="store_true")
+    s.add_argument("--musica")
+    s.add_argument("--moldes", action="store_true", help="cenas pelos moldes locais (sem IA)")
     s = sub.add_parser("pacote", help="gera legenda, título, fontes e conferência do projeto")
     s.add_argument("projeto")
 
-    s = sub.add_parser("ficha", help="ficha facial (4 expressões, frente e três-quartos) de personagens que já estão no kit")
+    s = sub.add_parser("ficha", help="ficha facial (8 expressões, frente e três-quartos) de personagens que já estão no kit")
     s.add_argument("funcoes", nargs="+", help="nomes das funções do kit (ex.: sandy junior)")
     s.add_argument("--saida", default=None, help="pasta da ficha (padrão: studio-projetos/_fichas/<nomes>)")
 
@@ -138,8 +159,11 @@ def main(argv: list[str] | None = None) -> int:
 
             from .narracao.transcrever import TranscritorArquivo
 
+            if bool(args.audio) == args.guia:
+                raise ErroStudio("Diga qual narração usar.", "Mande o arquivo da sua gravação ou use --guia (voz provisória), um dos dois.")
             tr = TranscritorArquivo(Path(args.transcricao).expanduser()) if args.transcricao else None
-            r = servico.preparar_narracao(config, args.projeto, args.audio, args.tratar_voz, args.velocidade, tr)
+            r = (servico.narracao_guia(config, args.projeto) if args.guia else
+                 servico.preparar_narracao(config, args.projeto, args.audio, args.tratar_voz, args.velocidade, tr))
             _imprimir(r)
             return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "personagens":
@@ -159,6 +183,30 @@ def main(argv: list[str] | None = None) -> int:
             return 2 if r["situacao"] == "corrigir" else 0
         elif args.comando == "video":
             _imprimir(servico.montar_video(config, args.projeto, args.musica))
+        elif args.comando == "previa":
+            _imprimir(servico.previa_video(config, args.projeto, args.inicio, args.fim))
+        elif args.comando == "som":
+            if args.projeto.lower().endswith((".mp4", ".mov", ".m4v")):
+                if not args.musica:
+                    raise ErroStudio("Falta a música.", "Use: fos som video.mp4 --musica musica.mp3")
+                _imprimir(servico.sonorizar_arquivo(config, args.projeto, args.musica, args.volume))
+            else:
+                _imprimir(servico.refazer_som(config, args.projeto, args.musica))
+        elif args.comando == "aberturas":
+            from pathlib import Path
+
+            if args.escolher is not None:
+                r = servico.escolher_abertura(config, args.projeto, args.escolher)
+            elif args.resposta:
+                r = servico.entregar_aberturas(config, args.projeto, Path(args.resposta).expanduser().read_text(encoding="utf-8"))
+            else:
+                r = servico.opcoes_de_abertura(config, args.projeto)
+                r = {k: v for k, v in r.items() if k not in ("instrucoes", "formato_da_resposta")}
+            _imprimir(r)
+        elif args.comando == "desempenho":
+            _imprimir(servico.desempenho(config, args.arquivo))
+        elif args.comando == "produzir":
+            _imprimir(servico.produzir(config, args.projeto, args.audio, args.musica, args.moldes, args.tratar_voz))
         elif args.comando == "pacote":
             from .pacote import gerar_pacote
             from .projeto import Projeto

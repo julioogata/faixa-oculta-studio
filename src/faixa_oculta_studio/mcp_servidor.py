@@ -22,7 +22,8 @@ INSTRUCOES = (
     "Fluxo: enviar_roteiro (texto livre: entregar_conversao) -> [revisar_roteiro, opcional] -> aprovar_etapa(roteiro) -> "
     "validar_padrao -> aprovar_etapa(validacao) -> enviar_narracao -> gerar_personagens -> aprovar -> gerar_cenas "
     "(moldes=True: rascunho local sem IA) -> aprovar -> [gerar_cenas formato=youtube/quadrado/feed45] -> montar_video "
-    "-> aprovar. Perfil YouTube longo: enviar_roteiro(perfil='youtube_longo'). "
+    "-> aprovar. Opcionais: opcoes_de_abertura (antes da narração), previa_video (antes do render), refazer_som, "
+    "desempenho (números dos posts). produzir faz em sequência o que não depende de ninguém. Perfil YouTube longo: enviar_roteiro(perfil='youtube_longo'). "
     "Desenho pela assinatura (padrão): gerar_personagens e gerar_cenas devolvem 'instrucoes' e 'formato_da_resposta'; "
     "VOCÊ desenha seguindo as instruções e entrega com entregar_personagens / entregar_cenas. O Studio confere o "
     "código, desenha e devolve a imagem; olhe a imagem com atenção, corrija o que estiver errado e entregue de novo "
@@ -132,9 +133,16 @@ def criar_servidor() -> Any:
 
     @mcp.tool()
     @_seguro
+    def narracao_guia(projeto: str) -> dict:
+        """Narração PROVISÓRIA com a voz do computador, para ver o vídeo inteiro antes de o Julio gravar. Diga a ele
+        que é provisória e nunca trate como a voz final. Não troca uma gravação dele que já exista."""
+        return servico.narracao_guia(carregar(), projeto)
+
+    @mcp.tool()
+    @_seguro
     def gerar_personagens(projeto: str) -> dict:
         """Cria a bíblia de personagens do roteiro: a IA desenha no traço do kit e o Studio monta a ficha
-        (4 expressões em close e 3 poses) e confere. Gasta créditos da API da Anthropic; diga o custo ao Julio."""
+        (8 expressões em close e 3 poses) e confere. Gasta créditos da API da Anthropic; diga o custo ao Julio."""
         return servico.gerar_personagens(carregar(), projeto)
 
     @mcp.tool()
@@ -149,7 +157,7 @@ def criar_servidor() -> Any:
     @mcp.tool()
     def entregar_personagens(projeto: str, resposta: str) -> list:
         """Entrega os personagens que você desenhou (JSON no formato pedido por gerar_personagens).
-        Devolve os problemas encontrados e a imagem da ficha (4 expressões e 3 poses de cada um) para você conferir."""
+        Devolve os problemas encontrados e a imagem da ficha (8 expressões e 3 poses de cada um) para você conferir."""
         return _com_imagem(_seguro(servico.entregar_desenho)(carregar(), projeto, "personagens", resposta))
 
     @mcp.tool()
@@ -160,12 +168,55 @@ def criar_servidor() -> Any:
         return _com_imagem(_seguro(servico.entregar_desenho)(carregar(), projeto, "cenas", resposta, formato))
 
     @mcp.tool()
-    @_seguro
-    def montar_video(projeto: str, musica: str = "") -> dict:
-        """Monta e renderiza o vídeo no Mac: versão só narração, versão final com a música-tema por baixo
-        (volume do roteiro, subida no payoff), capa (1º quadro) e versão leve < 10 MB. Leva alguns minutos.
+    def montar_video(projeto: str, musica: str = "") -> list:
+        """Monta e renderiza o vídeo no Mac: versão só narração, versão final com música e efeitos (volume do roteiro,
+        subida no payoff), capa (1º quadro) e versão leve < 10 MB. Mede o vídeo pronto e devolve a folha de movimento
+        (começo, meio e fim de cada cena) para você olhar. Leva alguns minutos; render que não mudou é reaproveitado.
         musica: caminho do arquivo da música no Mac (ou deixe vazio se já houver musica.mp3 na pasta do projeto)."""
-        return servico.montar_video(carregar(), projeto, musica or None)
+        return _com_imagem(_seguro(servico.montar_video)(carregar(), projeto, musica or None))
+
+    @mcp.tool()
+    def previa_video(projeto: str, inicio_s: float = 0, fim_s: float = 0) -> list:
+        """Prévia rápida em qualidade de rascunho (o vídeo todo ou de inicio_s a fim_s), com a folha de movimento.
+        Use antes de montar_video para achar problema de animação sem esperar o render final."""
+        return _com_imagem(_seguro(servico.previa_video)(carregar(), projeto, inicio_s or None, fim_s or None))
+
+    @mcp.tool()
+    def refazer_som(projeto: str, musica: str = "") -> list:
+        """Refaz só o som (música, efeitos e volume) do vídeo já renderizado, em segundos. O vídeo volta a esperar o OK."""
+        return _com_imagem(_seguro(servico.refazer_som)(carregar(), projeto, musica or None))
+
+    @mcp.tool()
+    @_seguro
+    def opcoes_de_abertura(projeto: str) -> dict:
+        """Pede 3 aberturas diferentes (primeira frase + título da capa) para o mesmo roteiro. Pela assinatura devolve as
+        instruções para você escrever e entregar com entregar_aberturas. Não muda o roteiro."""
+        return servico.opcoes_de_abertura(carregar(), projeto)
+
+    @mcp.tool()
+    def entregar_aberturas(projeto: str, resposta: str) -> list:
+        """Entrega as 3 aberturas (JSON). O Studio mede cada uma e, com os personagens aprovados, desenha as 3 capas."""
+        return _com_imagem(_seguro(servico.entregar_aberturas)(carregar(), projeto, resposta))
+
+    @mcp.tool()
+    @_seguro
+    def escolher_abertura(projeto: str, numero: int) -> dict:
+        """Aplica no roteiro a abertura que o Julio escolheu (só com a escolha explícita dele). O roteiro volta a esperar o OK."""
+        return servico.escolher_abertura(carregar(), projeto, numero)
+
+    @mcp.tool()
+    @_seguro
+    def desempenho(caminho_csv: str = "") -> dict:
+        """Importa os números dos posts (CSV no Mac, uma linha por vídeo) e diz o que os vídeos que seguraram mais gente
+        têm em comum. É associação em poucos vídeos, não prova causa: diga isso ao Julio."""
+        return servico.desempenho(carregar(), caminho_csv or None)
+
+    @mcp.tool()
+    @_seguro
+    def produzir(projeto: str, caminho_audio: str = "", musica: str = "", moldes: bool = False, tratar_voz: bool = False) -> dict:
+        """Faz em sequência todas as etapas que não dependem de ninguém e para onde precisa do OK do Julio, da narração
+        ou de um desenho seu. Não aprova nada sozinho."""
+        return servico.produzir(carregar(), projeto, caminho_audio or None, musica or None, moldes, tratar_voz)
 
     @mcp.tool()
     @_seguro
