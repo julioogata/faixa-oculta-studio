@@ -88,6 +88,31 @@ def BATE(sel, t, rot=0):
     return f'tl.fromTo("{sel}",{{scale:2.6,opacity:0,transformOrigin:"50% 50%"}},{{scale:1,opacity:1,duration:.14,ease:"power4.in"}},{t});'
 
 
+_face_sem_agente = desenhos.face
+
+
+def _face_agente(pid, brows="soft", mouth="flat", lid=0.3, look=(0, 3), cheeks=False, mustache=None, closed=False, nose=True):
+    if mustache != "agente52":
+        return _face_sem_agente(pid, brows, mouth, lid, look, cheeks, mustache, closed, nose)
+    s = _face_sem_agente(pid, "none", "flat", lid, look, False, None, closed, nose)
+    s = re.sub(r'<g id="%s-(mouth|eyes)">.*?</g>' % pid, "", s, flags=re.S)
+    s += _p("M-88,-462 L-64,-456 M88,-462 L64,-456", sw=8)
+    s += _p("M-72,-470 H-6 L-10,-436 C-16,-414 -54,-412 -64,-432Z M72,-470 H6 L10,-436 C16,-414 54,-412 64,-432Z M-8,-462 H8", fill="#0E0E12", sw=6)
+    s += _p("M-56,-460 L-42,-426 M22,-460 L36,-426", sw=6, cor="#6F7785")
+    s += _p("M-70,-506 L-14,-484 M70,-506 L14,-484", sw=11)
+    return s + f'<g id="{pid}-mouth">' + _p("M-30,-334 C-14,-350 14,-350 30,-334", sw=7) + "</g>" + _p("M-54,-392 C-46,-382 -44,-368 -48,-354 M54,-392 C46,-382 44,-368 48,-354", sw=4)
+
+
+desenhos.face = _face_agente
+
+
+def AGENTE(pid, x, y, s=1.0, **kw):
+    """Agente da censura: terno preto, óculos escuros e cara de mau. Genérico, sem nome, órgão nem país."""
+    d = dict(body="censor52", color="#17171D", hairk="curto", hairc="#1B1816", mouth="flat", mustache="agente52")
+    d.update(kw)
+    return recol(person(pid, x, y, s, **d).replace("#C0392B", "#17171D"), PELE_CENSOR, NAR_CENSOR)
+
+
 def CAPA(i, quebrado=False):
     s = (floor(1090) + PODIO(i) + TROFEU(i, 190, 912, .72)
          + ator(serj52, f"s{i}", 92, 914, .5, "alegre", "frente", arm_l=(140, None), arm_r=(-20, None))

@@ -496,8 +496,10 @@ def _cena_da_linha(erro: str, trechos: list[tuple[int, int, int]]) -> int:
 
 def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit | None = None,
                 conferir_visual: bool = True, limite: int | None = None, medir_layout: bool = True,
-                formato: str = "reels") -> ResultadoCenas:
-    """Gera as cenas e confere cena a cena; quando só algumas falham, pede de novo só essas."""
+                formato: str = "reels", entrega: bool = False) -> ResultadoCenas:
+    """Gera as cenas e confere cena a cena; quando só algumas falham, pede de novo só essas.
+
+    entrega=True: o cliente traz um desenho novo já feito, que vale mais que as cenas aprovadas guardadas."""
     from .medir import conferir_cenas
 
     kit = kit or Kit(config.pastas.kit)
@@ -520,7 +522,7 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
     gasto_inicial = cliente.gasto_usd
     correcao, problemas, aprovado, obs, avisos = "", [], False, "", []
     refazer: dict[int, list[str]] = dict(refazer_inicial)
-    pular_ia = reuso is not None and not refazer_inicial  # tudo aprovado: só confere de novo, sem IA
+    pular_ia = reuso is not None and not refazer_inicial and not entrega  # tudo aprovado: só confere de novo, sem IA
     proximo: Pedido | None = None
     tentativa = 0
     aprovados = {x["funcao"] for x in pers.get("personagens", [])}

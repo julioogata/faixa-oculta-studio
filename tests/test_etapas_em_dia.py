@@ -122,3 +122,15 @@ def test_cenas_txt_sem_tela_final():
     ps = [Palavra(w, k * .5, k * .5 + .45) for k, w in enumerate("uma frase que vai até o corte.".split())]
     assert "o último corte fecha o loop" in cenas_em_texto(sincronizar(ps, tela_final_s=0))
     assert "volta ao primeiro frame" in cenas_em_texto(sincronizar(ps, tela_final_s=5))
+
+
+def test_desenho_novo_entregue_vale_mais_que_o_aprovado(pronto_para_video):  # noqa: F811
+    c, p = pronto_para_video
+    servico.aprovar_etapa(c, p.id, "cenas")  # guarda as cenas aprovadas
+    build = p.pasta / "cenas" / "build.py"
+    dados = json.loads((p.pasta / "cenas" / "estado.json").read_text())
+    k = sorted(dados["blocos"], key=int)[-1]
+    nova = {**dados["plano"][k], "indice": int(k), "codigo": "# desenho novo\n" + dados["blocos"][k]}
+    r = servico.entregar_desenho(c, p.id, "cenas", {"cenas": [nova]})  # só a cena que mudou
+    assert not r["problemas"] and build.read_text(encoding="utf-8").count("# desenho novo") == 1
+    assert all(b in build.read_text(encoding="utf-8") for b in dados["blocos"].values())  # as outras continuam

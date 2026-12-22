@@ -425,7 +425,7 @@ def entregar_desenho(config: Config, projeto_id: str, etapa: str, resposta: str 
         origem, imagem, tam = pasta / "ficha.svg", pasta / "ficha.png", (None, None)
     else:
         texto = _resposta_valida(resposta, ("cenas",))
-        r = _cenas(config, p, ClienteGravado([texto]), conferir_visual=False, limite=1, formato=formato)
+        r = _cenas(config, p, ClienteGravado([texto]), conferir_visual=False, limite=1, formato=formato, entrega=True)
         origem, imagem = pasta / "folha.html", pasta / "folha.png"
         medida = pasta / "folha.json"
         tam = tuple(json.loads(medida.read_text())) if medida.exists() else (None, None)
