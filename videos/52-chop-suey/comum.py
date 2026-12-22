@@ -13,13 +13,94 @@ def PODIO(i):
     return (ret(22, 930, 330, 420, "#D9A441", 8, 4) + ret(6, 912, 362, 34, "#F2C94C", 8, 6))
 
 
-def CAPA(i):
-    return (floor(1090) + PODIO(i) + TROFEU(i, 190, 912, .72)
-            + ator(serj52, f"s{i}", 92, 914, .5, "alegre", "frente", arm_l=(140, None), arm_r=(-20, None))
-            + ator(daron52, f"d{i}", 290, 914, .5, "alegre", "frente")
-            + PAPEL(i, 187, 1190, .92, "???", -3)
-            + ator(censor52, f"c{i}", 560, 1262, .98, "neutra", "frente", arm_l=(136, carimbo52())))
+def SELO(i, x, y, s=1.0, rot=-9, texto="PROIBIDO", fundo=False):
+    """Marca do carimbo no papel."""
+    return g(f"se{i}", f'<rect x="-150" y="-50" width="300" height="100" rx="10" fill="{'#F6DAD3' if fundo else '#C0392B'}" fill-opacity="{1 if fundo else .14}" stroke="#C0392B" stroke-width="11"/>' + txt(0, 31, texto, 88, VERMELHO), x, y, s, rot)
+
+
+def TORRE(i, x, y, s=1.0, xis=False):
+    m = _p("M-52,0 L0,-230 L52,0 M-40,-52 L30,-98 M40,-52 L-30,-98 M-24,-124 L14,-168 M24,-124 L-14,-168 M-40,-52 H40 M-24,-124 H24", sw=8)
+    m += circ(0, -238, 12, VERMELHO, 5) + _p("M-34,-262 Q-58,-238 -34,-214 M34,-262 Q58,-238 34,-214 M-58,-280 Q-94,-238 -58,-196 M58,-280 Q94,-238 58,-196", sw=6)
+    m += f'<g id="to{i}x">' + _p("M-58,-190 L58,-40 M58,-190 L-58,-40", sw=30) + _p("M-58,-190 L58,-40 M58,-190 L-58,-40", sw=18, cor=VERMELHO) + "</g>" if xis else ""
+    return g(f"to{i}", m, x, y, s)
+
+
+def MEIO(i, lado, x, y, s, texto):
+    """Metade do papel cortado: lado -1 (esquerda) ou 1 (direita), com a borda serrilhada."""
+    serra = "l12,-16 l-12,-15 l12,-16 l-12,-15 l12,-16 l-12,-15 l12,-16 l-12,-15"
+    d = f"M-150,-62 H0 {'l12,15 l-12,16 l12,15 l-12,16 l12,15 l-12,16 l12,15 l-12,16'} H-150Z" if lado < 0 else f"M150,62 H0 {serra} H150Z"
+    return g(f"m{'e' if lado < 0 else 'd'}{i}", _p(d, fill=CREME, sw=6) + txt(74 * lado, 28, texto, 84), x, y, s)
+
+
+def TESOURA(i, x, y, s=1.0):
+    lamina = lambda k, n: (f'<g id="te{i}{n}">' + _p(f"M{8 * k},20 L{-14 * k},-170 C{-2 * k},-176 {14 * k},-120 {22 * k},10Z", fill="#B9BDC4", sw=6)  # noqa: E731
+                           + _p(f"M{4 * k},16 L{-30 * k},76", sw=24) + _p(f"M{4 * k},16 L{-30 * k},76", sw=12, cor=VERMELHO) + circ(-46 * k, 112, 36, "none", 24) + circ(-46 * k, 112, 36, "none", 12, 'style="stroke:#C0392B"') + "</g>")
+    return g(f"te{i}", lamina(1, "a") + lamina(-1, "b") + circ(0, 8, 9, "#8C8577", 4), x, y, s)
+
+
+def LISTA(i, x, y, linhas=9, larg=400, alt=560, s=1.0, foco=None):
+    """A lista da rede de rádios; foco = linha em que está CHOP SUEY!."""
+    passo = (alt - 120) / linhas
+    m = ret(-larg / 2, 0, larg, alt, CREME, 7, 4) + ret(-larg / 2, 0, larg, 76, VERMELHO, 7, 4) + txt(0, 56, "NÃO TOCAR", 56, CREME)
+    for k in range(linhas):
+        yy = 112 + k * passo
+        if k == foco:
+            m += txt(0, yy + 26, "CHOP SUEY!", 78) + f'<ellipse id="el{i}" cx="0" cy="{yy}" rx="{larg * .46:.0f}" ry="50" fill="none" stroke="#C0392B" stroke-width="10"/>'
+        else:
+            w = (.62, .74, .5, .68, .56, .72, .6)[k % 7] * larg
+            m += _p(f"M{-larg / 2 + 34},{yy:.0f} h{w:.0f}", sw=11, cor="#8C8577") + _p(f"M{larg / 2 - 58},{yy - 12:.0f} l24,24 m0,-24 l-24,24", sw=7, cor=VERMELHO)
+    return g(f"li{i}", m, x, y, s)
+
+
+def TELEFONE(i, x, y, s=1.0):
+    base = _p("M-110,60 C-110,0 -70,-30 -56,-60 H56 C70,-30 110,0 110,60Z", fill=VERMELHO, sw=8) + circ(0, 8, 38, CREME, 6)
+    base += "".join(circ(round(25 * math.cos(k * .785)), round(8 + 25 * math.sin(k * .785)), 5, INK, 1) for k in range(8))
+    fone = f'<g id="te{i}f">' + _p("M-128,-62 C-120,-118 120,-118 128,-62 L72,-54 C66,-78 -66,-78 -72,-54Z", fill="#A8332A", sw=8) + "</g>"
+    toque = f'<g id="te{i}t">' + _p("M-150,-112 L-190,-146 M-166,-70 H-214 M150,-112 L190,-146 M166,-70 H214 M0,-136 V-180", sw=10, cor=LARANJA) + "</g>"
+    return g(f"te{i}", base + fone + toque, x, y, s)
+
+
+def VIDEO(i, x, y, w, h, dentro):
+    """Tela de vídeo: o papel do começo, agora com o clipe dentro."""
+    return g(f"vd{i}", ret(-w / 2, -h / 2, w, h, "#1F2430", 10, 18) + f'<clipPath id="vc{i}"><rect x="{-w / 2 + 14}" y="{-h / 2 + 14}" width="{w - 28}" height="{h - 74}" rx="8"/></clipPath>'
+             + f'<g clip-path="url(#vc{i})"><rect x="{-w / 2}" y="{-h / 2}" width="{w}" height="{h}" fill="#E8742A"/>{dentro}</g>'
+             + _p(f"M{-w / 2 + 70},{h / 2 - 32} H{w / 2 - 28}", sw=10, cor="#6A6F7C") + f'<g id="vb{i}">' + _p(f"M{-w / 2 + 70},{h / 2 - 32} H{w / 2 - 28}", sw=10, cor=VERMELHO) + "</g>"
+             + _p(f"M{-w / 2 + 28},{h / 2 - 46} l24,14 l-24,14Z", fill=CREME, sw=2), x, y)
+
+
+def CAM(i, arte):
+    return f'<g id="cam{i}">{arte}</g>'
+
+
+def CAMJS(i, sid, d, de, para, ox=360, oy=640, ease="sine.inOut", dx=0, dy=0):
+    """Um movimento de câmera por cena (o Studio não soma o dele por cima)."""
+    return (f"tl.set('[data-composition-id=\"{sid}\"] svg.art',{{scale:1}},0);"
+            f'tl.fromTo("#cam{i}",{{scale:{de},x:{dx},y:{dy},svgOrigin:"{ox} {oy}"}},{{scale:{para},x:0,y:0,duration:{d},ease:"{ease}"}},0);')
+
+
+def TREME(i, t, forca=9):
+    """Impacto: a cena inteira sacode por um instante."""
+    return f'tl.to("#cam{i}",{{keyframes:[{{x:{-forca},y:{forca * .6:.0f}}},{{x:{forca},y:{-forca * .5:.0f}}},{{x:{-forca * .5:.0f},y:3}},{{x:0,y:0}}],duration:.26}},{t});'
+
+
+def BATE(sel, t, rot=0):
+    """Marca de carimbo batendo no papel."""
+    return f'tl.fromTo("{sel}",{{scale:2.6,opacity:0,transformOrigin:"50% 50%"}},{{scale:1,opacity:1,duration:.14,ease:"power4.in"}},{t});'
+
+
+def CAPA(i, quebrado=False):
+    s = (floor(1090) + PODIO(i) + TROFEU(i, 190, 912, .72)
+         + ator(serj52, f"s{i}", 92, 914, .5, "alegre", "frente", arm_l=(140, None), arm_r=(-20, None))
+         + ator(daron52, f"d{i}", 290, 914, .5, "alegre", "frente")
+         + PAPEL(i, 187, 1190, .92, "???", -3))
+    if not quebrado:
+        return s + ator(censor52, f"c{i}", 560, 1262, .98, "neutra", "frente", arm_l=(136, carimbo52()))
+    inteiro = f'<g id="ci{i}">{carimbo52()}</g>'
+    cacos = (f'<g id="cq{i}" opacity="0">' + g(f"ca{i}", _p("M-68,-17 H4 L-8,-4 L6,6 L-6,17 H-68Z", fill=VERMELHO, sw=5) + txt(-34, 12, "PROI", 32, CREME), 404, 1238, 1, -8)
+             + g(f"cb{i}", _p("M4,-17 H68 V17 H-6 L6,6 L-8,-4Z", fill=VERMELHO, sw=5) + txt(36, 12, "BIDO", 32, CREME), 476, 1216, 1, 21) + "</g>")
+    return s + ator(censor52, f"c{i}", 560, 1262, .98, "neutra", "frente", arm_l=(136, inteiro)) + cacos
 
 
 def TITULO(i):
-    return big(f"tt{i}", f'ELES FORAM NÚMERO 1<br>NO DIA DO 11 DE SETEMBRO.<br>E FORAM {OR("CENSURADOS")}.', 262, 88, "left:14px;right:14px")
+    return (big(f"tt{i}", f'ELES FORAM NÚMERO 1<br>NO DIA DO 11 DE SETEMBRO.<br>E FORAM {OR("CENSURADOS")}.', 262, 88, "left:14px;right:14px")
+            + tag(f"n1{i}", "SERJ", 46, 914, "font-size:22px") + tag(f"n2{i}", "DARON", 236, 914, "font-size:22px") + tag(f"n3{i}", "O CENSOR", 470, 1200, "font-size:26px"))
