@@ -125,7 +125,10 @@ def cenas_em_texto(s: Sincronia) -> str:
     for c in s.cenas:
         bat = f"  batidas em {', '.join(f'{b:.2f}' for b in c.batidas_s)}" if c.batidas_s else ""
         linhas.append(f"[{c.inicio_s:6.2f}–{c.fim_s:6.2f}] cena {c.indice + 1}: {c.texto}{bat}")
-    linhas.append(f"[{s.audio_s:6.2f}–{s.total_s:6.2f}] tela final, sem narração, volta ao primeiro frame (loop)")
+    if s.total_s - s.audio_s < 0.05:
+        linhas.append("Sem tela final: a fala vai até o corte e o último corte fecha o loop")
+    else:
+        linhas.append(f"[{s.audio_s:6.2f}–{s.total_s:6.2f}] tela final, sem narração, volta ao primeiro frame (loop)")
     for a in s.avisos:
         linhas.append(f"AVISO: {a}")
     return "\n".join(linhas) + "\n"

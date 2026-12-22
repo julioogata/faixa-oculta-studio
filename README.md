@@ -107,6 +107,12 @@ fos narracao <projeto> ~/Downloads/narracao.mp3            # --tratar-voz para g
 Ainda não gravou? `fos narracao <projeto> --guia` usa a voz do próprio computador (no Mac, a voz em português do
 sistema) para você ver o vídeo inteiro. É provisória: não é aprovada sozinha e não substitui uma gravação sua.
 
+Quando gravar, mande a sua por cima: `fos produzir <projeto> --audio narracao.m4a`. Depois disso a voz-guia não entra mais no
+lugar dela. Se a transcrição falhar, a narração que já estava no projeto fica como estava.
+
+Refazer uma etapa tira o OK das que dependem dela (narração ou personagens: cenas, vídeo e pacote; cenas: vídeo e pacote;
+vídeo ou som: pacote). Nenhum arquivo é apagado, e as cenas aprovadas com a mesma fala são reaproveitadas.
+
 Sai `audio/cenas.txt` com uma cena por frase (o corte nunca cai no meio da frase), as batidas
 visuais dentro de cada cena (nenhum trecho passa de 4 s sem mudança) e as diferenças entre o
 roteiro e o que foi falado. A legenda karaoke usa sempre a grafia do roteiro.
@@ -170,5 +176,5 @@ O vídeo do Belchior em `exemplos/belchior/` (cenas e trilha original geradas po
 ## Testes
 
 ```bash
-pytest
+pytest -n auto   # em paralelo (ou só pytest)
 ```

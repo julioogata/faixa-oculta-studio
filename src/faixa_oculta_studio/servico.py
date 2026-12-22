@@ -225,10 +225,14 @@ ITENS_DE_TEMPO = ("payoff_3s", "conflito_15s", "cena_4s", "numero_12s", "virada_
 
 
 def preparar_narracao(config: Config, projeto_id: str, arquivo_audio: str, tratar_voz: bool = False,
-                      velocidade: float | None = None, transcritor: "Transcritor | None" = None) -> dict[str, Any]:
+                      velocidade: float | None = None, transcritor: "Transcritor | None" = None,
+                      guia: bool = False) -> dict[str, Any]:
     """Importa a faixa anexada, transcreve, alinha ao roteiro e monta a sincronia das cenas."""
+    import os
+    import shutil
+
     from .narracao.alinhar import alinhar
-    from .narracao.audio import importar
+    from .narracao.audio import importar, registrar_origem
     from .narracao.sincronia import cenas_em_texto, frases_reais, sincronizar
     from .narracao.transcrever import TranscritorHyperFrames
 
@@ -238,14 +242,21 @@ def preparar_narracao(config: Config, projeto_id: str, arquivo_audio: str, trata
     vel = pad.velocidade_narracao_anexada if velocidade is None else velocidade
     p.log.info("Narração", f"Importando {Path(arquivo_audio).name} (velocidade {vel:g}x"
                            f"{', com tratamento de voz' if tratar_voz else ''}).")
-    audio = importar(Path(arquivo_audio), p.pasta / "audio", velocidade=vel, tratar_voz=tratar_voz)
-    p.log.info("Narração", f"Narração pronta: {audio.duracao_s:.2f}s. Transcrevendo para achar o tempo de cada palavra.")
-    transcricao = (transcritor or TranscritorHyperFrames()).transcrever(audio.arquivo)
-
     roteiro = p.roteiro()
-    al = alinhar(roteiro.parte_b.narracao, transcricao)
-    sinc = sincronizar(al.palavras, pad.cena_max_s, pad.batida_min_s, pad.batida_max_s, pad.tela_final_s)
     pasta = p.pasta / "audio"
+    nova = pasta / ".nova"  # só entra no lugar da atual depois de transcrita: se falhar, nada muda no projeto
+    shutil.rmtree(nova, ignore_errors=True)
+    try:
+        audio = importar(Path(arquivo_audio), nova, velocidade=vel, tratar_voz=tratar_voz)
+        p.log.info("Narração", f"Narração pronta: {audio.duracao_s:.2f}s. Transcrevendo para achar o tempo de cada palavra.")
+        transcricao = (transcritor or TranscritorHyperFrames()).transcrever(audio.arquivo)
+        al = alinhar(roteiro.parte_b.narracao, transcricao)
+        sinc = sincronizar(al.palavras, pad.cena_max_s, pad.batida_min_s, pad.batida_max_s, pad.tela_final_s)
+        registrar_origem(nova, audio.bruta, guia)
+        for arq in [a for a in nova.iterdir() if a.is_file()]:
+            os.replace(arq, pasta / arq.name)
+    finally:
+        shutil.rmtree(nova, ignore_errors=True)
     (pasta / "palavras.json").write_text(json.dumps(al.para_json(), ensure_ascii=False, indent=0), encoding="utf-8")
     (pasta / "sincronia.json").write_text(json.dumps(sinc.para_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
     texto_cenas = cenas_em_texto(sinc)
@@ -301,11 +312,12 @@ def narracao_guia(config: Config, projeto_id: str, ritmo: float = 1.26, falar: A
 
     Nunca é aprovada sozinha: a voz que vai para o ar é a dele.
     """
+    from .narracao.audio import narracao_e_guia
     from .narracao.voz_guia import gravar_voz_guia
 
     p = Projeto.abrir(config, projeto_id)
     p.pode_comecar("narracao")
-    if (p.pasta / "audio" / "narracao.wav").exists() and not (p.pasta / "audio" / "voz-guia.wav").exists():
+    if (p.pasta / "audio" / "narracao.wav").exists() and not narracao_e_guia(p.pasta / "audio"):
         raise ErroStudio("Este projeto já tem uma narração sua.", "Não troquei por voz de computador. Para refazer, mande outra gravação.")
     (p.pasta / "audio").mkdir(parents=True, exist_ok=True)
     wav, palavras = (falar or gravar_voz_guia)(p.roteiro().parte_b.narracao, p.pasta / "audio", ritmo)
@@ -314,7 +326,7 @@ def narracao_guia(config: Config, projeto_id: str, ritmo: float = 1.26, falar: A
         def transcrever(self, _: Path) -> list[dict]:
             return palavras
 
-    r = preparar_narracao(config, projeto_id, str(wav), velocidade=1.0, transcritor=_Tempos())
+    r = preparar_narracao(config, projeto_id, str(wav), velocidade=1.0, transcritor=_Tempos(), guia=True)
     if r["situacao"] == "aprovada":
         Projeto.abrir(config, projeto_id).marcar("narracao", "pronta", "VOZ-GUIA (provisória). Aprove só para ver o rascunho; troque pela sua "
                                                  "gravação antes de publicar.", list(r["arquivos"]))
@@ -693,6 +705,8 @@ def produzir(config: Config, projeto_id: str, audio: str | None = None, musica: 
 
     Nunca aprova por conta própria: só segue direto se o projeto estiver em 'aprovar tudo' (fos aprovar X tudo).
     """
+    from .narracao.audio import gravacao_ja_usada, narracao_e_guia
+
     feito: list[str] = []
 
     def parar(motivo: str, passo: str, **extra: Any) -> dict[str, Any]:
@@ -701,6 +715,8 @@ def produzir(config: Config, projeto_id: str, audio: str | None = None, musica: 
     for etapa in ("roteiro", "validacao", "narracao", "personagens", "cenas", "video", "pacote"):
         p = Projeto.abrir(config, projeto_id)
         sit = p.estado.etapas[etapa].situacao
+        if etapa == "narracao" and audio and sit != "pendente" and not gravacao_ja_usada(p.pasta / "audio", Path(audio).expanduser()):
+            sit = "pendente"  # veio outra gravação: entra no lugar da atual (a voz-guia, por exemplo)
         if sit == "aprovada":
             continue
         r: dict[str, Any] = {}
@@ -737,4 +753,7 @@ def produzir(config: Config, projeto_id: str, audio: str | None = None, musica: 
         return parar(e.mensagem or f"A etapa '{etapa}' espera o seu OK.",
                      f"Confira e aprove: fos aprovar {p.id} {etapa}" if sit == "pronta" else "Veja o motivo e decida.",
                      etapa=etapa, arquivos=[str(p.pasta / a) for a in e.arquivos])
-    return {"projeto": projeto_id, "situacao": "pronto", "feito": feito, "proximo_passo": "Pacote pronto para você postar."}
+    guia = narracao_e_guia(Projeto.abrir(config, projeto_id).pasta / "audio")
+    return {"projeto": projeto_id, "situacao": "pronto", "feito": feito,
+            "proximo_passo": f"Rascunho com VOZ-GUIA: não poste. Troque pela sua gravação: fos produzir {projeto_id} --audio narracao.m4a"
+            if guia else "Pacote pronto para você postar."}

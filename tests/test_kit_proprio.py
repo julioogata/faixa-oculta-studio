@@ -85,6 +85,7 @@ def test_voz_guia_nunca_e_aprovada_sozinha_nem_troca_a_gravacao(cfg, ate_narraca
     e = Projeto.abrir(cfg, ate_narracao).estado.etapas["narracao"]
     assert r["voz_guia"] and e.situacao != "aprovada"
     pasta = Projeto.abrir(cfg, ate_narracao).pasta / "audio"
+    (pasta / "origem.json").unlink()  # projeto antigo, sem o registro de onde veio a voz
     (pasta / "voz-guia.wav").unlink()  # como se a narração fosse a gravação do Julio
     with pytest.raises(ErroStudio, match="já tem uma narração sua"):
         servico.narracao_guia(cfg, ate_narracao, falar=_falar)

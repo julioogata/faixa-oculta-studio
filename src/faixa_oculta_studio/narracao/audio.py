@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import shutil
@@ -86,6 +87,39 @@ def duracao(arquivo: Path) -> float:
         return float(json.loads(saida)["format"]["duration"])
     except (KeyError, ValueError) as e:
         raise ErroStudio(f"Não consegui medir a duração de {arquivo.name}.", "O arquivo pode estar corrompido.") from e
+
+
+def _impressao(arquivo: Path) -> str:
+    return hashlib.sha256(arquivo.read_bytes()).hexdigest()
+
+
+def registrar_origem(pasta_audio: Path, bruta: Path, guia: bool) -> None:
+    """Anota de onde veio a narração atual: a voz-guia do computador ou uma gravação do Julio."""
+    (pasta_audio / "origem.json").write_text(json.dumps({"guia": guia, "bruta": bruta.name, "sha256": _impressao(bruta)}),
+                                             encoding="utf-8")
+
+
+def _origem(pasta_audio: Path) -> dict | None:
+    arq = pasta_audio / "origem.json"
+    if arq.exists():
+        return json.loads(arq.read_text(encoding="utf-8"))
+    brutas = list(pasta_audio.glob("narracao-bruta.*"))  # projeto de antes do origem.json
+    if not brutas:
+        return None
+    atual = max(brutas, key=lambda a: a.stat().st_mtime_ns)
+    feita, sha = pasta_audio / "voz-guia.wav", _impressao(atual)
+    return {"guia": feita.exists() and _impressao(feita) == sha, "bruta": atual.name, "sha256": sha}
+
+
+def narracao_e_guia(pasta_audio: Path) -> bool:
+    """A narração atual é a voz provisória do computador?"""
+    return bool((_origem(pasta_audio) or {}).get("guia"))
+
+
+def gravacao_ja_usada(pasta_audio: Path, arquivo: Path) -> bool:
+    """Este arquivo já é a narração atual do projeto?"""
+    o = _origem(pasta_audio)
+    return bool(o and arquivo.exists() and _impressao(arquivo) == o["sha256"])
 
 
 def _atempo(fator: float) -> list[str]:

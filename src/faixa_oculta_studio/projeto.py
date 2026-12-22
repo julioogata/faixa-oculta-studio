@@ -55,6 +55,21 @@ DEPENDE_DE = {
     "video": ("cenas", "narracao"),
     "pacote": ("video",),
 }
+# O que deixa de valer quando uma etapa é refeita (cenas seguem os tempos da narração; o vídeo leva cenas e voz).
+AFETA = {
+    "personagens": ("cenas", "video", "pacote"),
+    "narracao": ("cenas", "video", "pacote"),
+    "cenas": ("video", "pacote"),
+    "video": ("pacote",),
+}
+COMO_FAZER = {
+    "roteiro": "fos novo roteiro.txt",
+    "validacao": "fos validar {id}",
+    "personagens": "fos personagens {id}",
+    "cenas": "fos cenas {id}",
+    "narracao": "fos narracao {id} narracao.m4a",
+    "video": "fos video {id}",
+}
 
 
 def agora() -> str:
@@ -176,12 +191,33 @@ class Projeto:
         self.salvar()
         nivel = self.log.decisao if situacao in ("pronta", "parada") else self.log.info
         nivel(NOMES_ETAPAS[etapa], mensagem)
+        if situacao in ("pronta", "parada"):  # acabou de ser refeita
+            self._desatualizar(etapa)
+
+    def _desatualizar(self, etapa: str) -> None:
+        """Tira o OK do que foi feito com a versão antiga desta etapa. Nenhum arquivo é apagado."""
+        voltam = [d for d in AFETA.get(etapa, ()) if self.estado.etapas[d].situacao != "pendente"]
+        for d in voltam:
+            e = self.estado.etapas[d]
+            e.situacao, e.aprovado_por, e.motivo, e.atualizado_em = "pendente", "", "", agora()
+            e.mensagem = f"Refazer: a etapa '{NOMES_ETAPAS[etapa]}' mudou depois desta."
+        if voltam:
+            self.salvar()
+            self.log.aviso(NOMES_ETAPAS[etapa], "Mudou, então precisa(m) ser refeita(s): "
+                           + ", ".join(NOMES_ETAPAS[d] for d in voltam) + ".")
 
     # ------------------------------------------------------------- aprovação
     def pode_comecar(self, etapa: str) -> None:
         """Erro claro se a etapa anterior ainda não foi aprovada."""
         for anterior in DEPENDE_DE[etapa]:
-            if self.estado.etapas[anterior].situacao != "aprovada":
+            e = self.estado.etapas[anterior]
+            if e.situacao == "pendente" and anterior in COMO_FAZER:
+                raise ErroProjeto(
+                    f"A etapa '{NOMES_ETAPAS[etapa]}' precisa de '{NOMES_ETAPAS[anterior]}', que ainda não está feita."
+                    + (f" {e.mensagem}" if e.mensagem else ""),
+                    f"Faça com: {COMO_FAZER[anterior].format(id=self.id)} e depois aprove.",
+                )
+            if e.situacao != "aprovada":
                 raise ErroProjeto(
                     f"A etapa '{NOMES_ETAPAS[etapa]}' espera a aprovação de '{NOMES_ETAPAS[anterior]}'.",
                     f"Aprove com: fos aprovar {self.id} {anterior}",

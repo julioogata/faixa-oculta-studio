@@ -256,6 +256,9 @@ def refazer_som(config: Config, projeto: Projeto, musica: str | None = None) -> 
     """Troca música, efeitos e volume usando o render que já existe. A etapa volta a esperar o OK do Julio."""
     projeto.pode_comecar("video")
     arq = projeto.pasta / "video" / "video.json"
+    if arq.exists() and projeto.estado.etapas["video"].situacao == "pendente":
+        raise ErroProjeto("O vídeo renderizado é da versão anterior: a narração, os personagens ou as cenas mudaram depois dele.",
+                          f"Monte o vídeo de novo: fos video {projeto.id}")
     antigo = json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else {}
     from ..perfil_longo import formato_principal
 
