@@ -26,6 +26,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "faixa_oculta_studio.desenho" = ["pecas/*.py"]
 "faixa_oculta_studio.roteiro" = ["modelo-ab.txt"]
+"faixa_oculta_studio" = ["kit_proprio/*", "kit_proprio/pecas/*.py", "kit_proprio/js/*", "kit_proprio/fontes/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

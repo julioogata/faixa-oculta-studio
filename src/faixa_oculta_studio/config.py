@@ -26,6 +26,7 @@ else:  # pragma: no cover - só no Python 3.10
 from .erros import ErroConfiguracao
 
 PASTA_CONFIG_PADRAO = Path.home() / ".faixa-oculta-studio"
+KIT_PROPRIO = Path(__file__).resolve().parent / "kit_proprio"
 PASTA_FAIXA_OCULTA_PADRAO = Path.home() / "Desktop" / "Skills Claudio" / "faixa-oculta"
 
 
@@ -33,11 +34,13 @@ PASTA_FAIXA_OCULTA_PADRAO = Path.home() / "Desktop" / "Skills Claudio" / "faixa-
 class Pastas:
     faixa_oculta: Path = PASTA_FAIXA_OCULTA_PADRAO
     projetos: Path | None = None  # padrão: <faixa_oculta>/studio-projetos
-    kit: Path | None = None  # padrão: <faixa_oculta>/kit
+    kit: Path | None = None  # padrão: <faixa_oculta>/kit; "studio" usa o kit próprio que vem no programa
 
     def __post_init__(self) -> None:
         self.faixa_oculta = Path(self.faixa_oculta).expanduser()
         self.projetos = Path(self.projetos).expanduser() if self.projetos else self.faixa_oculta / "studio-projetos"
+        if str(self.kit) == "studio":
+            self.kit = KIT_PROPRIO
         self.kit = Path(self.kit).expanduser() if self.kit else self.faixa_oculta / "kit"
 
 

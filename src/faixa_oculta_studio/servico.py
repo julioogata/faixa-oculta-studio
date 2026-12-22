@@ -296,6 +296,33 @@ def preparar_narracao(config: Config, projeto_id: str, arquivo_audio: str, trata
 
 
 
+def narracao_guia(config: Config, projeto_id: str, ritmo: float = 1.26, falar: Any = None) -> dict[str, Any]:
+    """Narração provisória com a voz do computador, para ver o vídeo inteiro antes da gravação do Julio.
+
+    Nunca é aprovada sozinha: a voz que vai para o ar é a dele.
+    """
+    from .narracao.voz_guia import gravar_voz_guia
+
+    p = Projeto.abrir(config, projeto_id)
+    p.pode_comecar("narracao")
+    if (p.pasta / "audio" / "narracao.wav").exists() and not (p.pasta / "audio" / "voz-guia.wav").exists():
+        raise ErroStudio("Este projeto já tem uma narração sua.", "Não troquei por voz de computador. Para refazer, mande outra gravação.")
+    (p.pasta / "audio").mkdir(parents=True, exist_ok=True)
+    wav, palavras = (falar or gravar_voz_guia)(p.roteiro().parte_b.narracao, p.pasta / "audio", ritmo)
+
+    class _Tempos:
+        def transcrever(self, _: Path) -> list[dict]:
+            return palavras
+
+    r = preparar_narracao(config, projeto_id, str(wav), velocidade=1.0, transcritor=_Tempos())
+    if r["situacao"] == "aprovada":
+        Projeto.abrir(config, projeto_id).marcar("narracao", "pronta", "VOZ-GUIA (provisória). Aprove só para ver o rascunho; troque pela sua "
+                                                 "gravação antes de publicar.", list(r["arquivos"]))
+        r["situacao"] = "pronta"
+    r["voz_guia"] = True
+    return r
+
+
 # ------------------------------------------------------------------ desenho (personagens e cenas)
 # Dois jeitos de desenhar, escolhidos em [geracao] provedor_desenho:
 # - "assinatura" (padrão): o Claude do plano do Julio (Claude Code/Desktop) desenha. O Studio entrega o pedido
@@ -494,6 +521,14 @@ def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_v
     cliente = cliente or criar_cliente(config, p.pasta / "cache" / "ia")
     r = _gerar(config, p, cliente, conferir_visual=conferir_visual, limite=limite, formato=formato)
     p = Projeto.abrir(config, projeto_id)
+    png, pagina = ctx.pasta / "folha.png", ctx.pasta / "folha.html"
+    if pagina.exists() and (ctx.pasta / "folha.json").exists() and not (png.exists() and png.stat().st_mtime >= pagina.stat().st_mtime):
+        from .desenho.rasterizar import ErroRasterizar, para_png  # sem a conferência da IA ninguém desenhou a folha
+
+        try:
+            para_png(pagina, png, *json.loads((ctx.pasta / "folha.json").read_text()))
+        except ErroRasterizar as erro:
+            p.log.aviso("cenas", erro.mensagem)
     e = p.estado.etapas["cenas"]
     if formato != "reels":
         return {"projeto": p.id, "formato": formato, "situacao": "corrigir" if r.problemas else "pronto",

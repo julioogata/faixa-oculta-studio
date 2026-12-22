@@ -5,6 +5,7 @@
 faixa_oculta = "~/Desktop/Skills Claudio/faixa-oculta"
 # projetos = "~/Desktop/Skills Claudio/faixa-oculta/studio-projetos"
 # kit = "~/Desktop/Skills Claudio/faixa-oculta/kit"
+# kit = "studio"             # usa o kit próprio que vem no Studio, em vez do seu
 
 [padrao]
 volume_musica = 18          # 0 a 100, sob a narração

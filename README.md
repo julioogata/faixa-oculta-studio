@@ -104,6 +104,9 @@ A narração padrão é a faixa que você anexa (m4a, mp3, wav...). Ela não é 
 fos narracao <projeto> ~/Downloads/narracao.mp3            # --tratar-voz para gravação de celular
 ```
 
+Ainda não gravou? `fos narracao <projeto> --guia` usa a voz do próprio computador (no Mac, a voz em português do
+sistema) para você ver o vídeo inteiro. É provisória: não é aprovada sozinha e não substitui uma gravação sua.
+
 Sai `audio/cenas.txt` com uma cena por frase (o corte nunca cai no meio da frase), as batidas
 visuais dentro de cada cena (nenhum trecho passa de 4 s sem mudança) e as diferenças entre o
 roteiro e o que foi falado. A legenda karaoke usa sempre a grafia do roteiro.
@@ -154,6 +157,15 @@ Claude Desktop (no Mac): em Configurações > Desenvolvedor > Editar configuraç
 Para agentes na web (ChatGPT etc.), `fos mcp --http` abre o servidor só em 127.0.0.1; expor
 para fora exige um túnel com senha, que só será montado com o seu OK.
 As chaves de API nunca passam pelo MCP.
+
+## Kit próprio do Studio
+
+O Studio traz um kit completo de desenho (`src/faixa_oculta_studio/kit_proprio`): bonecos, cenários (rua, vitrine,
+nove janelões, mapa, palco), objetos, movimento e legenda karaoke, com as fontes e o GSAP dentro (licenças junto).
+É um desenho novo, no mesmo padrão visual do canal; o seu kit continua sendo o padrão e não é tocado. Para usar o
+do Studio, ponha `kit = "studio"` em `[pastas]` no config.toml. O `CATALOGO.md` da pasta lista as peças.
+
+O vídeo do Belchior em `exemplos/belchior/` (cenas e trilha original geradas por código) foi feito inteiro com ele.
 
 ## Testes
 

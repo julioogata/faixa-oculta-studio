@@ -15,6 +15,7 @@ from ..roteiro.texto import FraseTemporizada
 from .alinhar import Palavra
 
 FIM_DE_FRASE = (".", "?", "!")
+CENA_MIN_S = 0.6
 RESPIRO = (",", ";", ":", ".", "?", "!", "—")
 
 
@@ -94,6 +95,8 @@ def sincronizar(palavras: list[Palavra], cena_max_s: float = 4.0, batida_min_s: 
         for anterior, p in zip(ps, ps[1:]):
             respira = anterior.text.endswith(RESPIRO) or p.start - anterior.end >= 0.2
             d = p.start - ultima
+            if ps[-1].end - p.start < CENA_MIN_S:  # sobraria uma cena relâmpago no fim da frase
+                break
             if (respira and d >= batida_min_s) or d >= batida_max_s:
                 ultima = _q(p.start)
                 batidas.append(ultima)

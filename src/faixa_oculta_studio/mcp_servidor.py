@@ -133,6 +133,13 @@ def criar_servidor() -> Any:
 
     @mcp.tool()
     @_seguro
+    def narracao_guia(projeto: str) -> dict:
+        """Narração PROVISÓRIA com a voz do computador, para ver o vídeo inteiro antes de o Julio gravar. Diga a ele
+        que é provisória e nunca trate como a voz final. Não troca uma gravação dele que já exista."""
+        return servico.narracao_guia(carregar(), projeto)
+
+    @mcp.tool()
+    @_seguro
     def gerar_personagens(projeto: str) -> dict:
         """Cria a bíblia de personagens do roteiro: a IA desenha no traço do kit e o Studio monta a ficha
         (4 expressões em close e 3 poses) e confere. Gasta créditos da API da Anthropic; diga o custo ao Julio."""

@@ -54,7 +54,8 @@ def main(argv: list[str] | None = None) -> int:
 
     s = sub.add_parser("narracao", help="importa a sua faixa de narração e sincroniza com o roteiro")
     s.add_argument("projeto")
-    s.add_argument("audio", help="arquivo da narração (m4a, mp3, wav...)")
+    s.add_argument("audio", nargs="?", help="arquivo da narração (m4a, mp3, wav...)")
+    s.add_argument("--guia", action="store_true", help="voz provisória do computador, só para ver o rascunho")
     s.add_argument("--tratar-voz", action="store_true", help="limpa a gravação de celular (como o tratar_voz.sh)")
     s.add_argument("--velocidade", type=float, default=None, help="acelerar a faixa (padrão: não mexe)")
     s.add_argument("--transcricao", default=None, help="usar uma transcrição que já existe (transcript.json)")
@@ -158,8 +159,11 @@ def main(argv: list[str] | None = None) -> int:
 
             from .narracao.transcrever import TranscritorArquivo
 
+            if bool(args.audio) == args.guia:
+                raise ErroStudio("Diga qual narração usar.", "Mande o arquivo da sua gravação ou use --guia (voz provisória), um dos dois.")
             tr = TranscritorArquivo(Path(args.transcricao).expanduser()) if args.transcricao else None
-            r = servico.preparar_narracao(config, args.projeto, args.audio, args.tratar_voz, args.velocidade, tr)
+            r = (servico.narracao_guia(config, args.projeto) if args.guia else
+                 servico.preparar_narracao(config, args.projeto, args.audio, args.tratar_voz, args.velocidade, tr))
             _imprimir(r)
             return 2 if r["situacao"] == "parada" else 0
         elif args.comando == "personagens":
