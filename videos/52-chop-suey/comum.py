@@ -68,7 +68,6 @@ def VIDEO(i, x, y, w, h, dentro):
              + _p(f"M{-w / 2 + 28},{h / 2 - 46} l24,14 l-24,14Z", fill=CREME, sw=2), x, y)
 
 
-CAM = camera  # câmera provisória (camera_antiga.py), só nas cenas ainda não refeitas
 
 
 def BATE(sel, t, rot=0):
@@ -107,23 +106,53 @@ def NOME52(x, y, t, tam=22):
     return f'<rect x="{x - w / 2:.0f}" y="{y}" width="{w}" height="{round(tam * 1.4)}" rx="10" fill="{INK}"/>' + txt(x, y + round(tam * 1.06), t, tam, CREME, "Inter")
 
 
+def DE_COSTAS(desenhar):
+    """Desenha com person() alguém de costas (nuca no lugar do rosto)."""
+    antes = desenhos.face
+    desenhos.face = _fos_nuca
+    try:
+        return desenhar()
+    finally:
+        desenhos.face = antes
+
+
 def CAPA(i, quebrado=False):
-    """As 4 camadas da capa (fundo, meio, ator, frente). A composição é a mesma na capa e no loop."""
-    meio = (PODIO(i) + TROFEU(i, 190, 912, .72) + ator(serj52, f"s{i}", 92, 914, .5, "alegre", "frente", arm_l=(140, None), arm_r=(-20, None))
-            + ator(daron52, f"d{i}", 290, 914, .5, "alegre", "frente") + PAPEL(i, 187, 1190, .92, "???", -3) + NOME52(92, 914, "SERJ") + NOME52(290, 914, "DARON"))
-    if not quebrado:
-        return floor(1090), meio, "", ator(censor52, f"c{i}", 560, 1262, .98, "neutra", "frente", arm_l=(136, carimbo52())) + NOME52(560, 1150, "O CENSOR", 26)
-    inteiro = f'<g id="ci{i}">{carimbo52()}</g>'
-    cacos = (f'<g id="cq{i}" opacity="0">' + g(f"ca{i}", _p("M-68,-17 H4 L-8,-4 L6,6 L-6,17 H-68Z", fill=VERMELHO, sw=5) + txt(-34, 12, "PROI", 32, CREME), 428, 1165, 1, -8)
-             + g(f"cb{i}", _p("M4,-17 H68 V17 H-6 L6,6 L-8,-4Z", fill=VERMELHO, sw=5) + txt(36, 12, "BIDO", 32, CREME), 396, 1230, 1, 17) + "</g>")
-    return floor(1090), meio, "", ator(censor52, f"c{i}", 560, 1262, .98, "neutra", "frente", arm_l=(136, inteiro)) + cacos + NOME52(560, 1150, "O CENSOR", 26)
+    """As 4 camadas da capa: a banda pequena no pódio, o Censor enorme na frente e a sombra dele por cima de tudo."""
+    sombra = f'<g id="sb{i}" opacity=".13">' + sil(censor52(f"sx{i}", 250, 1290, 1.75, arm_l=(150, carimbo52())), "#1b1424").replace(INK, "#1b1424").replace(f'id="sx{i}', f'data-s="sx{i}') + "</g>"
+    fundo = floor(1090) + sombra
+    meio = (PODIO(i) + TROFEU(i, 187, 912, .74) + ator(serj52, f"s{i}", 88, 914, .5, "alegre", "frente", arm_l=(140, None), arm_r=(-20, None))
+            + ator(daron52, f"d{i}", 284, 914, .5, "alegre", "frente") + NOME52(88, 914, "SERJ") + NOME52(284, 914, "DARON") + PAPEL(i, 187, 1185, .92, "???", -3))
+    mao = f'<g id="ci{i}">{carimbo52()}</g>' if quebrado else carimbo52()
+    frente = ator(censor52, f"c{i}", 556, 1290, 1.16, "neutra", "frente", arm_l=(140, mao)) + NOME52(566, 1150, "O CENSOR", 26)
+    if quebrado:
+        frente += (f'<g id="cq{i}" opacity="0">' + g(f"ca{i}", _p("M-68,-17 H4 L-8,-4 L6,6 L-6,17 H-68Z", fill=VERMELHO, sw=5) + txt(-34, 12, "PROI", 32, CREME), 408, 1175, 1.15, -8)
+                   + g(f"cb{i}", _p("M4,-17 H68 V17 H-6 L6,6 L-8,-4Z", fill=VERMELHO, sw=5) + txt(36, 12, "BIDO", 32, CREME), 392, 1236, 1.15, 17) + "</g>")
+    return fundo, meio, "", frente
 
 
 def TITULO(i):
     return big(f"tt{i}", f'ELES FORAM NÚMERO 1<br>NO DIA DO 11 DE SETEMBRO.<br>E FORAM {OR("CENSURADOS")}.', 262, 88, "left:14px;right:14px")
 
 
-def COM52(cena, depois=""):
-    """Soma o papel da história, na frente, a uma cena pronta do m_cine; a mão gigante fica com a pele do Censor."""
+def PELE52(cena, pele):
+    """A mão gigante do m_cine com a pele de quem está em cena."""
     sid, arte, over, js = cena
-    return sid, arte.replace(PELE, PELE_CENSOR) + depois, over, js
+    return sid, arte.replace(PELE, pele), over, js
+
+
+def NA_CAMADA(cena, camada, svg):
+    """Soma um desenho a uma camada (fx, mx, ax, px) de uma cena pronta do m_cine."""
+    sid, arte, over, js = cena
+    i = sid[1:].split("-")[0]
+    return sid, arte.replace(f'<g id="{camada}{i}">', f'<g id="{camada}{i}">{svg}', 1), over, js
+
+
+def TROCA(de, para, t, dur=.16):
+    """Um cartão vira no eixo e mostra o outro lado; o meio da virada cai em t."""
+    return (f'tl.fromTo("{para}",{{scaleX:0,transformOrigin:"50% 50%"}},{{scaleX:0,duration:.01}},0);tl.to("{de}",{{scaleX:0,transformOrigin:"50% 50%",duration:{dur},ease:"power3.in"}},{t - dur:.3f});'
+            f'tl.to("{para}",{{scaleX:1,duration:.26,ease:"back.out(1.8)"}},{t:.3f});')
+
+
+def TELA(i, x, y, w, h, fase="a"):
+    """O clipe: a banda tocando dentro da tela."""
+    return VIDEO(i, x, y, w, h, raios(f"rt{i}", 0, -40, ("#C0392B", "#D65A4A")) + ator(serj52, f"s{i}", -w * .21, h * .56, h / 690, "alegre", "frente", arm_r=(-140, "mic")) + ator(daron52, f"d{i}", w * .25, h * .56, h / 690, "alegre", "frente"))

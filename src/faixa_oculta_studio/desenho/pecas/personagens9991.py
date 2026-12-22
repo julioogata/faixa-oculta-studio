@@ -37,11 +37,11 @@ def fos_emenda(i, cena, entra=None, sai=None):
 
     def anima(dur):
         s = js(dur) if callable(js) else js
-        s += f'tl.set("#eq{i}",{{opacity:0}},0);'
+        s += "" if entra else f'tl.set("#eq{i}",{{opacity:0}},0);'
         if entra:
             a, b = FOS_LADOS.get(entra, (0, 0))
             de = "scale:.72,x:0,y:0" if entra == "dentro" else f"scale:1,x:{-a * W * .8:.0f},y:{-b * H * .6:.0f}"
-            s += f'tl.set("#eq{i}",{{opacity:1}},0);tl.set("#eq{i}",{{opacity:0}},{FOS_ENTRA_S});'
+            s += f'tl.fromTo("#eq{i}",{{opacity:1}},{{opacity:1,duration:{FOS_ENTRA_S - .01:.2f}}},0);tl.set("#eq{i}",{{opacity:0}},{FOS_ENTRA_S});'
             s += f'tl.fromTo("#em{i}",{{{de},{centro}}},{{scale:1,x:0,y:0,duration:{FOS_ENTRA_S},ease:"power4.out",{centro}}},0);'
             if entra != "dentro":
                 s += f'tl.set("#es{i}",{{attr:{{filter:"url(#ef{i})"}}}},0);tl.set("#es{i}",{{attr:{{filter:"none"}}}},.14);' + borra(rastro(entra), "0.01 0.01", 0, .14, "power2.out")

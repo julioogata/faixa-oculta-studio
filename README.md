@@ -188,8 +188,8 @@ está e como ela anda.
 
 Peças em `desenho/pecas/`: 993 (ponte com o kit), 995 (enquadramentos, câmeras, ações), 999 (rostos), 9990 (easing) e 9991 (emendas
 e cena livre `fos_cine`). As regras que o Studio cobra estão em `desenho/cinema.py`; a cena que foge volta para corrigir. Nos outros
-formatos (16:9, 1:1, 4:5) valem os moldes simples. Exemplo: a abertura do #52 (`videos/52-chop-suey`, cenas 0 a 4); as cenas 5 em
-diante ainda usam a câmera provisória e serão recusadas pela conferência até serem refeitas.
+formatos (16:9, 1:1, 4:5) valem os moldes simples. Exemplo: o #52
+inteiro (`videos/52-chop-suey`), 24 cenas dirigidas assim.
 
 De onde veio cada ideia das habilidades do GitHub: `CREDITOS.md`.
 

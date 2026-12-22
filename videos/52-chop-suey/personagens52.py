@@ -41,6 +41,10 @@ def _face52(pid, brows="soft", mouth="flat", lid=0.3, look=(0, 3), cheeks=False,
         boca = f'<ellipse cx="0" cy="-338" rx="33" ry="15" fill="{PELE}"/>' if mouth in ("flat", "frown", "smile") else ""
         return barba + boca + _f52(pid, brows, mouth, lid, look, cheeks, None, closed, nose)
     if mustache == "censor52":  # sempre franzido, olhar de desprezo e boca torta (o rosto do vilão não relaxa)
+        if mouth == "o" and lid == 0:  # pego no flagra: a única hora em que ele se assusta
+            s = re.sub(r'<g id="%s-mouth">.*?</g>' % pid, "", _f52(pid, "none", "flat", 0, look, False, None, closed, nose), flags=re.S)
+            return (s + f'<g id="{pid}-mouth"><ellipse cx="4" cy="-334" rx="17" ry="21" fill="#7A2320" stroke="{INK}" stroke-width="6"/></g>'
+                    + _p("M-60,-522 C-46,-540 -26,-540 -14,-528 L-16,-518 C-28,-528 -44,-526 -56,-512Z M60,-522 C46,-540 26,-540 14,-528 L16,-518 C28,-528 44,-526 56,-512Z", fill=INK, sw=5))
         s = _f52(pid, "none", "flat", max(lid, .34), look, False, None, closed, nose)
         s = re.sub(r'<g id="%s-mouth">.*?</g>' % pid, "", s, flags=re.S)
         bocas = {"grin": "M-34,-330 C-14,-322 14,-330 40,-356 C36,-322 0,-308 -34,-330Z", "o": "M-24,-344 C0,-356 22,-350 30,-342 C26,-320 -14,-318 -24,-344Z"}

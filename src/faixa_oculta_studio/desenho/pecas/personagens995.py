@@ -297,7 +297,7 @@ def fos_vida(pid, expressao, d, origem=None, fase=0.0):
 def fos_reage(pid, t):
     """Troca do rosto de antes para o da expressão, em t."""
     t = round(max(.03, t), 3)
-    return (f'    tl.set("#{pid}-f0", {{ opacity: 1 }}, 0); tl.set("#{pid}-f1", {{ opacity: 0 }}, 0);\n'
+    return (f'    tl.fromTo("#{pid}-f0", {{ opacity: 1 }}, {{ opacity: 1, duration: .01 }}, 0); tl.fromTo("#{pid}-f1", {{ opacity: 0 }}, {{ opacity: 0, duration: .01 }}, 0);\n'
             f'    tl.set("#{pid}-f0", {{ opacity: 0 }}, {t}); tl.set("#{pid}-f1", {{ opacity: 1 }}, {t});\n')
 
 
