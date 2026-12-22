@@ -156,6 +156,9 @@ def montar_cortes(sincronia: dict[str, Any], palavras: list[dict[str, Any]], tex
     for i, (a, b) in enumerate(zip(limites, limites[1:])):
         fala = " ".join(p["text"] for p in palavras if a - 0.01 <= p["start"] < b - 0.01)
         cortes.append(Corte(i, a, b, fala, "capa" if i == 0 else "narracao"))
+    if total - audio < 0.05:  # tela_final_s = 0: a fala vai até o corte e o próprio último corte fecha o loop
+        cortes[-1].tipo = "loop" if loop else "proximo"
+        return cortes
     n_final = len(textos_tela_final) + 1
     passo = (total - audio) / n_final
     for k in range(n_final):

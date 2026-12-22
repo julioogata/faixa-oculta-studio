@@ -74,7 +74,7 @@ def _face(pid, brows="soft", mouth="flat", lid=0.3, look=(0, 3), cheeks=False, m
     s = f'<g id="{pid}-eyes">' + _olho(-34, lid, look, closed) + _olho(34, lid, look, closed) + "</g>"
     sob = {"up": "M-56,-496 Q-36,-512 -16,-498 M16,-498 Q36,-512 56,-496", "worried": "M-58,-482 L-18,-500 M18,-500 L58,-482",
            "angry": "M-58,-502 L-18,-482 M18,-482 L58,-502", "sleepy": "M-56,-486 L-16,-486 M16,-486 L56,-486"}
-    s += _p(sob.get(brows, "M-56,-486 Q-36,-498 -16,-488 M16,-488 Q36,-498 56,-486"), sw=8)
+    s += "" if brows == "none" else _p(sob.get(brows, "M-56,-486 Q-36,-498 -16,-488 M16,-488 Q36,-498 56,-486"), sw=8)
     if cheeks:
         s += '<ellipse cx="-56" cy="-388" rx="15" ry="10" fill="#E8836F" opacity=".45"/><ellipse cx="56" cy="-388" rx="15" ry="10" fill="#E8836F" opacity=".45"/>'
     if nose:

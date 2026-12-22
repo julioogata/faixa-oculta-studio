@@ -127,3 +127,12 @@ def test_exemplo_belchior_passa_pelas_conferencias_do_studio(cfg, ate_narracao):
     for f in (d / "compositions").glob("*.html"):
         t = f.read_text(encoding="utf-8")
         assert "tl." in t and "NaN" not in t
+
+
+def test_sem_tela_final_o_ultimo_corte_falado_fecha_o_loop():
+    from faixa_oculta_studio.desenho.cenas import montar_cortes
+
+    sinc = {"cenas": [{"inicio_s": 0.0, "batidas_s": [2.0]}, {"inicio_s": 4.0}], "audio_s": 6.0, "total_s": 6.0}
+    ps = [{"text": w, "start": t, "end": t + .4} for w, t in (("um", 0), ("dois", 2), ("três", 4))]
+    cortes = montar_cortes(sinc, ps, ["Segue a Faixa Oculta"])
+    assert [(c.tipo, c.texto) for c in cortes] == [("capa", "um"), ("narracao", "dois"), ("loop", "três")]

@@ -11,7 +11,7 @@ Todo id serve para animar por "#id". SVG vai em `arte`; textos (cst, big, tag) v
 ## Gente
 - `person(pid, x, y, s, body, color, hairk, hairc, brows, mouth, lid, look, nose, cheeks, mustache, closed, arm_l, arm_r, arms_front, flip)`
   - body: shirt, terno, camiseta, moletom · hairk: curto, topete, longo, crespo, coque
-  - mouth: flat, grin, o, frown, smile, talk · brows: soft, up, worried, angry, sleepy · mustache: "thick" ou "thin"
+  - mouth: flat, grin, o, frown, smile, talk · brows: soft, up, worried, angry, sleepy, none · mustache: "thick" ou "thin"
   - braço = (ângulo, item): 0 para baixo; esquerda sobe com positivo, direita com negativo; item: mic, phone, folha, point
 - `moca1`, `rapaz1`, `reporter1` (pid, x, y, s, **kw): gente genérica
 - `recol(svg, pele, nariz)`, `with_back(svg, pid, cabelo_atras)`, `calca(cor)`, `BASE` (contorno do tronco)
