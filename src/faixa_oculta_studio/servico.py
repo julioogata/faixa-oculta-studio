@@ -62,7 +62,9 @@ def enviar_roteiro(config: Config, texto: str, perfil: str | None = None, client
         from .roteiro.parser import perfil_do_texto
 
         perfil = perfil or perfil_do_texto(texto)
-        pedido = pedido_conversao(texto, perfil)
+        from .desempenho import pistas_em_texto
+
+        pedido = pedido_conversao(texto, perfil, pistas_em_texto(config))
         if cliente is not None or config.geracao.provedor_desenho == "api":
             from .ia import criar_cliente
 
@@ -509,12 +511,7 @@ def gerar_cenas(config: Config, projeto_id: str, cliente: Any = None, conferir_v
     }
 
 
-def montar_video(config: Config, projeto_id: str, musica: str | None = None, render: Any = None) -> dict[str, Any]:
-    """Etapa 6: monta a composição, renderiza no Mac, põe a música e tira capa e versão leve."""
-    from .montagem.montar import montar_video as _montar
-
-    p = Projeto.abrir(config, projeto_id)
-    r = _montar(config, p, musica=musica, **({"render": render} if render else {}))
+def _resposta_video(p: Projeto, r: Any) -> dict[str, Any]:
     e = p.estado.etapas["video"]
     return {
         "projeto": p.id,
@@ -522,6 +519,187 @@ def montar_video(config: Config, projeto_id: str, musica: str | None = None, ren
         "mensagem": e.mensagem,
         "duracao_s": r.duracao_s,
         "lufs": r.lufs_final,
+        "qualidade": r.qualidade,
         "avisos": r.avisos,
         "arquivos": {"final": r.final, "so_narracao": r.so_narracao, "leve": r.leve, "capa": r.capa},
+        "outros_formatos": r.outros_formatos,
+        "folha_movimento": r.folha_movimento,
+        "imagem": r.folha_movimento if r.folha_movimento.endswith(".png") else None,
+        "o_que_fazer": "Olhe a folha de movimento (começo, meio e fim de cada cena): nada pode sair do quadro, cobrir rosto "
+                       "ou texto no caminho. Mostre ao Julio o que achar e espere o OK dele.",
     }
+
+
+def montar_video(config: Config, projeto_id: str, musica: str | None = None, render: Any = None) -> dict[str, Any]:
+    """Etapa 6: monta a composição, renderiza no Mac, faz o som, tira capa e versão leve e confere o vídeo pronto."""
+    from .montagem.montar import montar_video as _montar
+
+    p = Projeto.abrir(config, projeto_id)
+    return _resposta_video(p, _montar(config, p, musica=musica, **({"render": render} if render else {})))
+
+
+def refazer_som(config: Config, projeto_id: str, musica: str | None = None) -> dict[str, Any]:
+    """Refaz só o som (música, efeitos, volume) do vídeo já renderizado."""
+    from .montagem.montar import refazer_som as _refazer
+
+    p = Projeto.abrir(config, projeto_id)
+    return _resposta_video(p, _refazer(config, p, musica))
+
+
+def previa_video(config: Config, projeto_id: str, inicio_s: float | None = None, fim_s: float | None = None,
+                 render: Any = None) -> dict[str, Any]:
+    """Prévia rápida (qualidade de rascunho) para olhar o movimento antes do render final."""
+    from .montagem.montar import montar_previa
+
+    p = Projeto.abrir(config, projeto_id)
+    r = montar_previa(config, p, inicio_s, fim_s, **({"render": render} if render else {}))
+    return {"projeto": p.id, "situacao": "previa", "imagem": r["folha"] if r["folha"].endswith(".png") else None,
+            "o_que_fazer": "É rascunho: serve para conferir o movimento. O vídeo final sai com montar_video.", **r}
+
+
+def sonorizar_arquivo(config: Config, video: str, musica: str, volume: float | None = None) -> dict[str, Any]:
+    """Som novo para um vídeo pronto fora do Studio (precisa ser a versão só com narração). O original não muda."""
+    from .montagem.audio_final import medir_som, mixar, pausas_do_audio
+
+    origem, trilha = Path(video).expanduser(), Path(musica).expanduser()
+    if not origem.exists():
+        raise ErroStudio(f"Não achei o vídeo {origem}.", "Confira o caminho.")
+    saida = origem.with_name(origem.stem.removesuffix("-so-narracao") + "-som-novo.mp4")
+    if saida.exists():
+        raise ErroStudio(f"Já existe {saida.name}.", "Renomeie ou apague esse arquivo antes de gerar outro.")
+    mixar(origem, trilha, saida, volume=config.padrao.volume_musica if volume is None else volume, som=config.som,
+          palavras=pausas_do_audio(origem, config.som.pausa_min_s))
+    som = medir_som(saida)
+    return {"situacao": "pronto", "lufs": som["lufs"], "pico_db": som["pico"], "arquivos": {"video": str(saida)}}
+
+
+# ------------------------------------------------------------------ aberturas, desempenho e produção
+def opcoes_de_abertura(config: Config, projeto_id: str, cliente: Any = None) -> dict[str, Any]:
+    """Três aberturas e capas para o mesmo roteiro. Na assinatura devolve o pedido; na API faz sozinho."""
+    from .desempenho import pistas_em_texto
+    from .roteiro.aberturas import pedido_aberturas
+
+    p = Projeto.abrir(config, projeto_id)
+    pedido = pedido_aberturas(p.roteiro(), pistas_em_texto(config))
+    pasta = p.pasta / "aberturas"
+    pasta.mkdir(exist_ok=True)
+    if cliente is not None or config.geracao.provedor_desenho == "api":
+        from .ia import criar_cliente
+
+        cliente = cliente or criar_cliente(config, p.pasta / "cache" / "ia")
+        return entregar_aberturas(config, projeto_id, cliente.pedir(pedido).json())
+    instrucoes = _pedido_em_texto(pedido)
+    (pasta / "pedido.md").write_text(instrucoes, encoding="utf-8")
+    return {"projeto": p.id, "situacao": "aguardando_aberturas", "instrucoes": instrucoes, "formato_da_resposta": pedido.esquema,
+            "como_entregar": f"Escreva as 3 opções nesse formato e chame entregar_aberturas(\"{p.id}\", resposta).",
+            "arquivos": {"pedido.md": str(pasta / "pedido.md")}}
+
+
+def entregar_aberturas(config: Config, projeto_id: str, resposta: str | dict) -> dict[str, Any]:
+    from .roteiro.aberturas import ESQUEMA, desenhar_capas, em_markdown, medir_opcao
+
+    p = Projeto.abrir(config, projeto_id)
+    opcoes = json.loads(_resposta_valida(resposta, ("opcoes",)))["opcoes"]
+    campos = ESQUEMA["properties"]["opcoes"]["items"]["required"]
+    if not opcoes or not all(isinstance(o, dict) and all(o.get(c) for c in campos) for o in opcoes):
+        raise ErroStudio("Alguma opção de abertura veio incompleta.", f"Cada opção precisa de: {', '.join(campos)}.")
+    for o in opcoes:
+        o["problemas"] = medir_opcao(o, config.padrao.palavras_por_segundo)
+    pasta = p.pasta / "aberturas"
+    pasta.mkdir(exist_ok=True)
+    (pasta / "opcoes.json").write_text(json.dumps(opcoes, ensure_ascii=False, indent=1), encoding="utf-8")
+    (pasta / "aberturas.md").write_text(em_markdown(p.roteiro(), opcoes), encoding="utf-8")
+    capas = None
+    try:
+        capas = desenhar_capas(config, p, opcoes)
+    except ErroStudio as e:  # sem o desenho das capas as opções em texto continuam valendo
+        p.log.aviso("aberturas", e.mensagem)
+    p.log.info("aberturas", f"{len(opcoes)} opções de abertura" + (", com as capas desenhadas." if capas else "."))
+    return {"projeto": p.id, "situacao": "escolher", "imagem": capas,
+            "opcoes": [{"numero": k, **o} for k, o in enumerate(opcoes, 1)],
+            "o_que_fazer": "Mostre as opções ao Julio. Só depois da escolha dele: escolher_abertura(projeto, numero).",
+            "arquivos": {"aberturas.md": str(pasta / "aberturas.md"), **({"capas.png": capas} if capas else {})}}
+
+
+def escolher_abertura(config: Config, projeto_id: str, numero: int) -> dict[str, Any]:
+    """Aplica a opção no roteiro, que volta a esperar o OK e a validação. Só antes da narração gravada."""
+    from .roteiro.aberturas import aplicar_opcao
+
+    p = Projeto.abrir(config, projeto_id)
+    arq = p.pasta / "aberturas" / "opcoes.json"
+    if not arq.exists():
+        raise ErroStudio("Este projeto ainda não tem opções de abertura.", f"Gere com: fos aberturas {p.id}")
+    opcoes = json.loads(arq.read_text(encoding="utf-8"))
+    if not 1 <= numero <= len(opcoes):
+        raise ErroStudio(f"Não existe a opção {numero}.", f"Escolha de 1 a {len(opcoes)}.")
+    if p.estado.etapas["narracao"].situacao != "pendente" or p.estado.etapas["cenas"].situacao != "pendente":
+        raise ErroStudio("A narração ou as cenas já foram feitas com a abertura atual.",
+                         "Trocar a primeira frase agora pede gravar de novo; crie um projeto novo com a abertura escolhida.")
+    r = p.roteiro()
+    aplicar_opcao(r, opcoes[numero - 1])
+    p.salvar_roteiro(r)
+    p.marcar("validacao", "pendente", "A abertura mudou: aprove o roteiro e valide de novo.", [])
+    p.log.info("aberturas", f"Opção {numero} aplicada no roteiro.")
+    return {"projeto": p.id, "situacao": "aguardando_aprovacao",
+            "proximo_passo": "Conferir roteiro.md, aprovar o roteiro e validar de novo.", "arquivos": {"roteiro": str(p.pasta / "roteiro.md")}}
+
+
+def desempenho(config: Config, arquivo: str | None = None) -> dict[str, Any]:
+    """Importa os números dos posts (se vier um CSV) e refaz os aprendizados."""
+    from .desempenho import analisar, importar_csv
+
+    importado = importar_csv(config, arquivo) if arquivo else {}
+    return {**analisar(config), **({"importados": importado["lidos"]} if importado else {})}
+
+
+def produzir(config: Config, projeto_id: str, audio: str | None = None, musica: str | None = None, moldes: bool = False,
+             tratar_voz: bool = False, transcritor: "Transcritor | None" = None, render: Any = None) -> dict[str, Any]:
+    """Anda sozinho tudo o que der: faz cada etapa pronta para rodar e para onde precisa do Julio ou de um desenho.
+
+    Nunca aprova por conta própria: só segue direto se o projeto estiver em 'aprovar tudo' (fos aprovar X tudo).
+    """
+    feito: list[str] = []
+
+    def parar(motivo: str, passo: str, **extra: Any) -> dict[str, Any]:
+        return {"projeto": projeto_id, "situacao": "parou", "feito": feito, "motivo": motivo, "proximo_passo": passo, **extra}
+
+    for etapa in ("roteiro", "validacao", "narracao", "personagens", "cenas", "video", "pacote"):
+        p = Projeto.abrir(config, projeto_id)
+        sit = p.estado.etapas[etapa].situacao
+        if sit == "aprovada":
+            continue
+        r: dict[str, Any] = {}
+        if sit in ("pendente", "reprovada") and etapa != "roteiro":
+            if etapa == "validacao":
+                validar_padrao(config, projeto_id)
+            elif etapa == "narracao":
+                if not audio:
+                    return parar("Falta a sua gravação da narração.", f"fos produzir {p.id} --audio narracao.m4a")
+                preparar_narracao(config, projeto_id, audio, tratar_voz, transcritor=transcritor)
+            elif etapa == "personagens":
+                r = gerar_personagens(config, projeto_id)
+            elif etapa == "cenas":
+                r = gerar_cenas(config, projeto_id, moldes=moldes)
+            elif etapa == "video":
+                montar_video(config, projeto_id, musica, render)
+            else:
+                from .pacote import gerar_pacote
+
+                gerar_pacote(p)
+            if r.get("situacao") == "aguardando_desenho":
+                return parar(f"A etapa '{etapa}' espera o desenho do Claude.", r["como_entregar"], pedido=r["arquivos"]["pedido.md"])
+            feito.append(etapa)
+            p = Projeto.abrir(config, projeto_id)
+            sit = p.estado.etapas[etapa].situacao
+        if sit == "aprovada":
+            continue
+        if sit == "pronta" and p.estado.aprovar_tudo:
+            aprovar_etapa(config, projeto_id, etapa, por="aprovar tudo")
+            continue
+        if etapa == "pacote" and sit == "pronta":
+            break
+        e = p.estado.etapas[etapa]
+        return parar(e.mensagem or f"A etapa '{etapa}' espera o seu OK.",
+                     f"Confira e aprove: fos aprovar {p.id} {etapa}" if sit == "pronta" else "Veja o motivo e decida.",
+                     etapa=etapa, arquivos=[str(p.pasta / a) for a in e.arquivos])
+    return {"projeto": projeto_id, "situacao": "pronto", "feito": feito, "proximo_passo": "Pacote pronto para você postar."}

@@ -7,9 +7,13 @@ para o tamanho final. Nada depende de serviço online.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from ..diagnostico import VERSAO_HYPERFRAMES, achar, ambiente
 from ..erros import ErroStudio
@@ -55,7 +59,8 @@ def render_hyperframes(pasta: Path, saida: Path, formato: Formato, permitir_baix
     cmd = [npx, "--yes" if permitir_baixar else "--no-install", f"hyperframes@{VERSAO_HYPERFRAMES}", "render",
            "--output", str(bruto)]
     if usar_4k:
-        cmd += ["--resolution", formato.preset_4k]
+        # O 4K é passo intermediário e ainda será comprimido na redução: guarda quase sem perda (o padrão é CRF 16).
+        cmd += ["--resolution", formato.preset_4k, "--crf", "8"]
     r = subprocess.run(cmd, cwd=pasta, capture_output=True, text=True, env=ambiente(), timeout=timeout_s)
     if r.returncode != 0 or not bruto.exists():
         ultima = ((r.stderr or r.stdout).strip().splitlines() or ["sem detalhes"])[-1]
@@ -66,6 +71,56 @@ def render_hyperframes(pasta: Path, saida: Path, formato: Formato, permitir_baix
                 "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", str(saida)],
                "levar o render para o tamanho final")
         bruto.unlink(missing_ok=True)
+    return saida
+
+
+def _impressao(pasta: Path, formato: Formato, modo: str) -> str:
+    """Tudo o que muda a imagem ou a voz do render: composição, narração, versão do HyperFrames, modo e arquivos do kit."""
+    h = hashlib.sha256(f"{VERSAO_HYPERFRAMES}|{modo}|{formato}".encode())
+    for arq in [pasta / "index.html", pasta / "hyperframes.json", *sorted((pasta / "compositions").rglob("*")),
+                *sorted((pasta / "assets").rglob("*"))]:
+        if arq.is_file():
+            h.update(str(arq.relative_to(pasta)).encode() + b"\0" + arq.read_bytes())
+    kit = pasta.parent / "kit"
+    if kit.exists():  # fontes, imagens e scripts que a composição possa puxar do kit
+        for raiz, subpastas, nomes in os.walk(kit.resolve()):
+            subpastas[:] = sorted(d for d in subpastas if d not in ("node_modules", "__pycache__", ".git"))
+            for n in sorted(nomes):
+                if not n.endswith((".py", ".md", ".pyc")):
+                    st = (Path(raiz) / n).stat()
+                    h.update(f"{raiz}/{n}|{st.st_size}|{st.st_mtime_ns}".encode())
+    return h.hexdigest()
+
+
+def render_com_cache(render: Any, pasta: Path, saida: Path, formato: Formato, permitir_baixar: bool, modo: str) -> tuple[Path, bool]:
+    """Renderiza só se algo mudou desde o último render deste arquivo. Devolve (vídeo, reaproveitou)."""
+    marca = saida.with_name("." + saida.stem + ".render.json")
+    atual = _impressao(pasta, formato, modo)
+    if marca.exists() and saida.exists():
+        d = json.loads(marca.read_text(encoding="utf-8"))
+        if d.get("impressao") == atual and d.get("tamanho") == saida.stat().st_size:
+            return saida, True
+    marca.unlink(missing_ok=True)
+    video = Path(render(pasta, saida, formato, permitir_baixar))
+    marca.write_text(json.dumps({"impressao": atual, "tamanho": video.stat().st_size}), encoding="utf-8")
+    return video, False
+
+
+def render_previa(pasta: Path, saida: Path, inicio_s: float | None = None, fim_s: float | None = None,
+                  timeout_s: int = 1800) -> Path:
+    """Prévia rápida: tamanho da composição, qualidade de rascunho, o vídeo todo ou só um trecho."""
+    npx = achar("npx")
+    if not npx:
+        raise ErroStudio("Não achei o npx (Node.js) neste computador.", "Rode 'fos diagnostico'.")
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    saida.unlink(missing_ok=True)
+    cmd = [npx, "--no-install", f"hyperframes@{VERSAO_HYPERFRAMES}", "render", "--output", str(saida), "--quality", "draft"]
+    cmd += ["--start", f"{inicio_s:g}"] if inicio_s else []
+    cmd += ["--end", f"{fim_s:g}"] if fim_s else []
+    r = subprocess.run(cmd, cwd=pasta, capture_output=True, text=True, env=ambiente(), timeout=timeout_s)
+    if r.returncode != 0 or not saida.exists():
+        ultima = ((r.stderr or r.stdout).strip().splitlines() or ["sem detalhes"])[-1]
+        raise ErroStudio(f"A prévia falhou: {ultima}", "Rode 'fos diagnostico' e confira o HyperFrames.")
     return saida
 
 

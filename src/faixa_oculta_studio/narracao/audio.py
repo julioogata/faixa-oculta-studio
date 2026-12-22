@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -30,6 +31,25 @@ FILTROS_VOZ = ",".join([
     "silenceremove=stop_periods=-1:stop_duration=0.6:stop_threshold=-45dB",
 ])
 NORMALIZAR = "loudnorm=I=-14:TP=-1.5:LRA=11"
+
+
+
+
+def _normalizar_medido(origem: Path, filtros: list[str]) -> str:
+    """loudnorm em 2 passadas: mede antes e aplica um ganho só, sem o sobe-e-desce da passada única."""
+    r = subprocess.run([_ffmpeg(), "-hide_banner", "-nostats", "-i", str(origem), "-af",
+                        ",".join(filtros + ["aformat=channel_layouts=mono", NORMALIZAR + ":print_format=json"]), "-f", "null", "-"],
+                       capture_output=True, text=True, env=ambiente())
+    try:
+        m = json.loads(r.stderr[r.stderr.rindex("{"):r.stderr.rindex("}") + 1])
+        valores = [float(m[k]) for k in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")]
+    except (ValueError, KeyError):
+        return NORMALIZAR
+    if not all(math.isfinite(v) for v in valores):  # faixa muda
+        return NORMALIZAR
+    i, tp, lra, limiar, desvio = valores
+    return (NORMALIZAR + f":measured_I={i}:measured_TP={tp}:measured_LRA={lra}:measured_thresh={limiar}:offset={desvio}"
+            ":linear=true")
 
 
 @dataclass
@@ -99,7 +119,8 @@ def importar(origem: Path, pasta_audio: Path, velocidade: float = 1.0, tratar_vo
     shutil.copyfile(origem, bruta)
     saida = pasta_audio / "narracao.wav"
 
-    filtros = ([FILTROS_VOZ] if tratar_voz else []) + _atempo(velocidade) + [NORMALIZAR, "aresample=48000"]
+    filtros = ([FILTROS_VOZ] if tratar_voz else []) + _atempo(velocidade)
+    filtros += ["aformat=channel_layouts=mono", _normalizar_medido(bruta, filtros), "aresample=48000"]
     _rodar([_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(bruta),
             "-af", ",".join(filtros), "-ac", "1", "-ar", "48000", str(saida)], "preparar a narração")
     return NarracaoPronta(saida, bruta, duracao(saida), velocidade, tratar_voz)

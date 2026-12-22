@@ -16,3 +16,12 @@ velocidade_narracao_anexada = 1.0   # a sua gravação não é acelerada de novo
 
 [geracao]
 max_regeracoes_por_cena = 3
+# vida = true               # câmera bem lenta e piscadas nas cenas de narração (false: só a animação do kit)
+
+[som]
+lufs = -14                  # volume final de todo vídeo
+volume_subida = 45          # música na subida do payoff
+volume_pausa = 28           # música quando a voz para para respirar (sob a fala vale volume_musica)
+volume_tela_final = 45      # música na tela final, que não tem narração
+efeitos = true              # efeitos sonoros próprios (carimbo, troca de cena, subida, disco)
+volume_efeitos = 30

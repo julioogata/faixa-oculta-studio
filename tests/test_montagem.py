@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from faixa_oculta_studio.montagem.audio_final import _expr_volume, achar_subidas, lufs, mixar, volume_para_db
+from faixa_oculta_studio.montagem.audio_final import _expr_trechos, achar_subidas, lufs, mixar, volume_para_db
 from faixa_oculta_studio.montagem.render import versao_leve
 from faixa_oculta_studio.narracao.audio import duracao
 from faixa_oculta_studio.roteiro.parser import ler_roteiro_ab
@@ -25,10 +25,12 @@ def test_subidas_belchior_e_sandy(texto_belchior, texto_sandy):
 
 
 def test_expressao_volume():
-    from faixa_oculta_studio.montagem.audio_final import Subida
+    from faixa_oculta_studio.montagem.audio_final import Trecho
 
-    e = _expr_volume(0.18, 0.45, [Subida(10, 3, "x")])
-    assert e.startswith("(0.1800)+(0.2700)*min(")
+    e = _expr_trechos(0.18, [Trecho(10, 13, 0.45), Trecho(12, 15, 0.28)])
+    # base 18%, sobe até 45%; onde os trechos se cruzam vale o mais alto (max), nunca a soma
+    assert e.startswith("0.1800+max(max(0,0.2700*min(") and "0.1000*min(" in e
+    assert _expr_trechos(0.18, []) == "0.1800+0"
 
 
 @pytest.mark.skipif(not TEM_FFMPEG, reason="sem ffmpeg")

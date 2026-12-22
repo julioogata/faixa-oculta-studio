@@ -75,6 +75,26 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("video", help="monta e renderiza o vídeo no Mac (só narração, com música, capa e versão leve)")
     s.add_argument("projeto")
     s.add_argument("--musica", help="arquivo da música-tema (padrão: musica.mp3 na pasta do projeto)")
+    s = sub.add_parser("previa", help="prévia rápida do vídeo (rascunho) para conferir o movimento antes do render final")
+    s.add_argument("projeto")
+    s.add_argument("--inicio", type=float, help="segundo inicial (padrão: o começo)")
+    s.add_argument("--fim", type=float, help="segundo final (padrão: o fim)")
+    s = sub.add_parser("som", help="refaz só o som (música, efeitos, volume), sem renderizar de novo")
+    s.add_argument("projeto", help="projeto do Studio, ou o arquivo .mp4 de um vídeo antigo só com narração")
+    s.add_argument("--musica", help="arquivo da música-tema")
+    s.add_argument("--volume", type=float, help="só para arquivo .mp4: volume da música, 0 a 100")
+    s = sub.add_parser("aberturas", help="três opções de abertura e capa para você escolher")
+    s.add_argument("projeto")
+    s.add_argument("--resposta", help="arquivo .json com as opções escritas pelo Claude (modo assinatura)")
+    s.add_argument("--escolher", type=int, help="aplica a opção no roteiro (que volta a esperar o seu OK)")
+    s = sub.add_parser("desempenho", help="aprende com os números dos posts (CSV com vídeo e retenção/visualizações)")
+    s.add_argument("arquivo", nargs="?", help="CSV para importar; sem ele, só refaz a análise")
+    s = sub.add_parser("produzir", help="faz sozinho todas as etapas que der e para onde precisa de você")
+    s.add_argument("projeto")
+    s.add_argument("--audio", help="a sua gravação da narração")
+    s.add_argument("--tratar-voz", action="store_true")
+    s.add_argument("--musica")
+    s.add_argument("--moldes", action="store_true", help="cenas pelos moldes locais (sem IA)")
     s = sub.add_parser("pacote", help="gera legenda, título, fontes e conferência do projeto")
     s.add_argument("projeto")
 
@@ -159,6 +179,30 @@ def main(argv: list[str] | None = None) -> int:
             return 2 if r["situacao"] == "corrigir" else 0
         elif args.comando == "video":
             _imprimir(servico.montar_video(config, args.projeto, args.musica))
+        elif args.comando == "previa":
+            _imprimir(servico.previa_video(config, args.projeto, args.inicio, args.fim))
+        elif args.comando == "som":
+            if args.projeto.lower().endswith((".mp4", ".mov", ".m4v")):
+                if not args.musica:
+                    raise ErroStudio("Falta a música.", "Use: fos som video.mp4 --musica musica.mp3")
+                _imprimir(servico.sonorizar_arquivo(config, args.projeto, args.musica, args.volume))
+            else:
+                _imprimir(servico.refazer_som(config, args.projeto, args.musica))
+        elif args.comando == "aberturas":
+            from pathlib import Path
+
+            if args.escolher is not None:
+                r = servico.escolher_abertura(config, args.projeto, args.escolher)
+            elif args.resposta:
+                r = servico.entregar_aberturas(config, args.projeto, Path(args.resposta).expanduser().read_text(encoding="utf-8"))
+            else:
+                r = servico.opcoes_de_abertura(config, args.projeto)
+                r = {k: v for k, v in r.items() if k not in ("instrucoes", "formato_da_resposta")}
+            _imprimir(r)
+        elif args.comando == "desempenho":
+            _imprimir(servico.desempenho(config, args.arquivo))
+        elif args.comando == "produzir":
+            _imprimir(servico.produzir(config, args.projeto, args.audio, args.musica, args.moldes, args.tratar_voz))
         elif args.comando == "pacote":
             from .pacote import gerar_pacote
             from .projeto import Projeto

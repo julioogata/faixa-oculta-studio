@@ -76,6 +76,21 @@ class Geracao:
     # Traço do render: "4k" (HyperFrames em 4K reduzido: contorno liso) ou "como_publicado" (720x1280 como os
     # vídeos já postados, ampliado para o tamanho final: contorno áspero de sempre).
     modo_render: str = "4k"
+    # Vida nas cenas: câmera bem lenta e piscadas, por cima da animação do kit (o traço não muda).
+    vida: bool = True
+
+
+@dataclass
+class Som:
+    """Mesa de som local (montagem/audio_final.py e efeitos.py). Volumes na escala 0 a 100, como a música."""
+
+    lufs: float = -14.0  # volume final de todo vídeo
+    volume_subida: int = 45  # música na subida do payoff
+    volume_pausa: int = 28  # música quando a voz para para respirar (sob a fala vale volume_musica)
+    volume_tela_final: int = 45  # música na tela final, que não tem narração
+    pausa_min_s: float = 0.7  # pausa menor que isso não mexe na música
+    efeitos: bool = True  # efeitos sonoros próprios (carimbo, troca de cena, subida, disco)
+    volume_efeitos: int = 30
 
 
 @dataclass
@@ -83,6 +98,7 @@ class Config:
     pastas: Pastas = field(default_factory=Pastas)
     padrao: Padrao = field(default_factory=Padrao)
     geracao: Geracao = field(default_factory=Geracao)
+    som: Som = field(default_factory=Som)
     arquivo: Path | None = None
 
     @property
@@ -132,12 +148,12 @@ def carregar(caminho: Path | None = None) -> Config:
             f"Não consegui ler {caminho}: {e}.",
             "Abra o arquivo e confira aspas e colchetes na linha indicada.",
         ) from e
-    secoes = {"pastas": Pastas, "padrao": Padrao, "geracao": Geracao}
+    secoes = {"pastas": Pastas, "padrao": Padrao, "geracao": Geracao, "som": Som}
     extras = set(dados) - set(secoes)
     if extras:
         raise ErroConfiguracao(
             f"A configuração tem seções que eu não conheço: {', '.join(sorted(extras))}.",
-            "As seções válidas são [pastas], [padrao] e [geracao].",
+            "As seções válidas são [pastas], [padrao], [geracao] e [som].",
         )
     partes = {nome: _montar(cls, dados.get(nome, {}), nome) for nome, cls in secoes.items()}
     return Config(**partes, arquivo=caminho)
