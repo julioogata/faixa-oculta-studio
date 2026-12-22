@@ -52,6 +52,19 @@ Regras do canal que valem para toda cena:
 - A animação mexe a cena o tempo todo (o kit tem osc, headbob, slam, pop, jig...). Nenhum trecho parado.
 - Não chame finish(); não abra arquivos; não importe módulos. AUDIO, DUR e T já estão definidos.
 
+Câmera (padrão do canal): cada cena de narração tem UM movimento próprio, escolhido pelo que ela conta, e nunca o mesmo
+da cena anterior. Se o roteiro disser o movimento da cena, é esse que vale. Ponha o desenho em camera(i, arte, fundo=,
+frente=) e some um destes à animação (x, y = ponto para onde a câmera vai; os textos ficam fora da câmera):
+- cam_crash(i, d, x, y, zoom=1.3): salto brusco para um rosto ou objeto (vilão, choque, piada).
+- cam_whip_sai(i, d) no fim de uma cena + cam_whip_entra(i + 1, d) na seguinte: chicote entre duas cenas ligadas.
+- cam_sobe(i, d, altura): sobe acompanhando algo que cresce (desenhe acima do quadro, com y negativo).
+- cam_triunfo(i, d): começa baixo e perto, sobe e abre (vitória, virada).
+- cam_arco(i, d, lado): gira em volta da banda ou do grupo; ponha cenário em fundo= e objetos em frente=.
+- cam_push(i, d, x, y): avança até o detalhe. cam_recuo(i, d, x, y, zoom): abre e revela o tamanho do problema.
+- cam_impacto(i, d, t, x, y): batida com tremor (carimbo, porta, queda). cam_treme(i, t) soma o tremor a outra câmera.
+- cam_lateral(i, d, lado): acompanha quem anda. cam_parada(i, d): quase parada, para silêncio e tensão.
+- cam_lento(i, d, x, y): zoom lento; só para uma palavra ou revelação, no máximo 2 vezes no vídeo.
+
 Expressão planejada por cena (rosto aprovado na ficha):
 - Antes de desenhar, planeje em 'cenas' cada personagem de cada cena: função, pid, expressão, ângulo e o motivo,
   tirado do que é falado naquele corte (ex.: "ela acorda com a ideia" -> surpresa).
@@ -319,6 +332,23 @@ def _problemas_estrutura(cortes: list[Corte], previa: dict[str, Any]) -> list[di
     return problemas
 
 
+def conferir_camera(cortes: list[Corte], previa: dict[str, Any]) -> list[dict[str, Any]]:
+    """Cada cena de narração tem câmera própria, sem repetir a anterior e sem virar tudo zoom lento.
+
+    Só vale para vídeo de verdade (8 cenas de narração ou mais)."""
+    por_inicio = {round(c["inicio"], 2): c.get("cameras", []) for c in previa.get("cenas", [])}
+    cenas = [(c.indice, por_inicio.get(round(c.inicio_s, 2), [])) for c in cortes if c.tipo == "narracao"]
+    if len(cenas) < 8:
+        return []
+    problemas = [{"cena": i, "problema": "sem movimento de câmera: use camera() e uma das cam_*"} for i, cams in cenas if not cams]
+    for (_, a), (i, b) in zip(cenas, cenas[1:]):
+        if a and b and a[0] == b[0] and a[0] != "whip":
+            problemas.append({"cena": i, "problema": f"câmera '{b[0]}' igual à da cena anterior: escolha outra"})
+    lentas = [i for i, cams in cenas if "lento" in cams]
+    problemas += [{"cena": i, "problema": "zoom lento demais no vídeo (no máximo 2 cenas): use outra câmera"} for i in lentas[2:]]
+    return problemas
+
+
 _MARCA = re.compile(r'data-fos-ator="([^"]+)" data-fos-pid="([^"]+)" data-fos-expressao="([^"]+)" data-fos-angulo="([^"]+)"')
 _CABECA = re.compile(r'id="([A-Za-z0-9_]+)-head"')
 
@@ -567,6 +597,8 @@ def gerar_cenas(config: Config, projeto: Projeto, cliente: ClienteBase, kit: Kit
             por_inicio = {round(x["inicio"], 2): x for x in previa.get("cenas", [])}
             pares = [(c.indice, por_inicio[round(c.inicio_s, 2)]) for c in cortes if round(c.inicio_s, 2) in por_inicio]
             problemas = problemas_de_fundo([p[1] for p in pares], [p[0] for p in pares])
+        if not problemas and not ja_aprovadas:
+            problemas = conferir_camera(cortes, previa)
         if not problemas and medir_layout:
             try:
                 problemas = conferir_cenas(cortes, previa, ctx.lay)

@@ -20,7 +20,7 @@ def test_rascunho_tem_uma_cena_por_corte_e_capa_igual_ao_loop():
     assert [c["indice"] for c in r["cenas"]] == list(range(7))
     for i, cod in enumerate(cods):
         ast.parse(cod)
-        assert cod.startswith(f"add({i}, *m_")
+        assert cod.startswith((f"add({i}, *m_", f"add({i}, *com_camera({i}, m_"))
     assert cods[0].replace("(0", "(6") == cods[6]
     assert 'ORD("SECRETÁRIA")' in cods[0] and "m_objeto(1" in cods[1] and '"1997"' in cods[1]
     assert "m_dupla(2" in cods[2] and "m_tela_final(5" in cods[5] and '"SEGUE A FAIXA"' in cods[5]

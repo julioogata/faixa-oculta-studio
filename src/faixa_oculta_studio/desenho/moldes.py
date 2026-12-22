@@ -210,6 +210,10 @@ def rascunho_por_moldes(cortes: list[Any], personagens: list[dict[str, Any]], ti
             pl, resumo = [plano(f, f"p{i}", e, "tres_quartos", texto)], obj
         cenas.append({"indice": i, "resumo": resumo, "objeto_central": bool(objeto_central and _sem_acento(objeto_central) in t),
                       "personagens": pl, "codigo": cod})
+    ordem = ("push", "arco", "crash", "lateral", "recuo", "triunfo")
+    for n, (c, corte) in enumerate((c, k) for c, k in zip(cenas, cortes) if k.tipo == "narracao"):
+        nome = "parada" if any(p["expressao"] == "preocupada" for p in c["personagens"]) and n % 2 else ordem[n % len(ordem)]
+        c["codigo"] = re.sub(r"^(add\(\d+, )\*(m_.*)\)$", rf'\1*com_camera({c["indice"]}, \2, "{nome}"))', c["codigo"], flags=re.S)
     return {"comum": "# cenas montadas com os moldes locais do Studio (módulo 5)\n", "cenas": cenas,
             "observacoes": "Rascunho local por moldes (sem IA). Confira a folha e ajuste o que quiser."}
 

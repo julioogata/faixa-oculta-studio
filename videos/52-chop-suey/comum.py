@@ -68,19 +68,7 @@ def VIDEO(i, x, y, w, h, dentro):
              + _p(f"M{-w / 2 + 28},{h / 2 - 46} l24,14 l-24,14Z", fill=CREME, sw=2), x, y)
 
 
-def CAM(i, arte):
-    return f'<g id="cam{i}">{arte}</g>'
-
-
-def CAMJS(i, sid, d, de, para, ox=360, oy=640, ease="sine.inOut", dx=0, dy=0):
-    """Um movimento de câmera por cena (o Studio não soma o dele por cima)."""
-    return (f"tl.set('[data-composition-id=\"{sid}\"] svg.art',{{scale:1}},0);"
-            f'tl.fromTo("#cam{i}",{{scale:{de},x:{dx},y:{dy},svgOrigin:"{ox} {oy}"}},{{scale:{para},x:0,y:0,duration:{d},ease:"{ease}"}},0);')
-
-
-def TREME(i, t, forca=9):
-    """Impacto: a cena inteira sacode por um instante."""
-    return f'tl.to("#cam{i}",{{keyframes:[{{x:{-forca},y:{forca * .6:.0f}}},{{x:{forca},y:{-forca * .5:.0f}}},{{x:{-forca * .5:.0f},y:3}},{{x:0,y:0}}],duration:.26}},{t});'
+CAM = camera  # câmera padrão do Studio (cam_crash, cam_arco, cam_whip_sai...)
 
 
 def BATE(sel, t, rot=0):

@@ -173,6 +173,13 @@ do Studio, ponha `kit = "studio"` em `[pastas]` no config.toml. O `CATALOGO.md` 
 
 O vídeo do Belchior em `exemplos/belchior/` (cenas e trilha original geradas por código) foi feito inteiro com ele.
 
+## Câmera padrão
+
+Cada cena de narração tem um movimento próprio, tirado do que ela conta: crash zoom, chicote (whip pan), subida, triunfo, arco,
+avanço, recuo, travelling, impacto com tremor, câmera parada e zoom lento (no máximo 2 por vídeo). As peças ficam em
+`desenho/pecas/personagens996.py` e valem para qualquer kit. O Studio devolve a cena que vier sem câmera, que repetir a da
+anterior ou que abusar do zoom lento. O #52 (`videos/52-chop-suey`) é o exemplo.
+
 ## Testes
 
 ```bash

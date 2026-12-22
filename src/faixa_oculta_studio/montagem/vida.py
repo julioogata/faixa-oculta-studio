@@ -37,7 +37,7 @@ _JS = """<script data-%(marca)s="1">
       return out;
     };
     achar("svg.art").forEach(function (arte) {
-      if (!livre(arte)) return;
+      if (!c.de || !livre(arte)) return;
       tl.fromTo(arte, {scale: c.de, transformOrigin: "50%% 45%%"},
                 {scale: c.para, duration: c.d, ease: "none", immediateRender: c.de !== 1}, 0);
     });
@@ -79,6 +79,8 @@ def aplicar_vida(pasta: Path, cortes: list[dict[str, Any]]) -> int:
             continue
         zoom = round(1 + (ZOOM - 1) * min(1.0, d / 1.5), 4)  # cena curta anda menos: a velocidade fica parecida
         de, para = (1, zoom) if n % 2 == 0 else (zoom, 1)
+        if "/*fos-cam:" in texto:  # a cena já tem câmera própria: só piscadas
+            de = para = 0
         dados = {"id": cena["id"], "d": d, "de": de, "para": para, "pisca": round(.35 + (n * .29) % .8, 2)}
         fim += len("</script>")
         arq.write_text(texto[:fim] + "\n" + _JS % {"marca": MARCA, "dados": json.dumps(dados)} + texto[fim:], encoding="utf-8")
