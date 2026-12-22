@@ -96,8 +96,8 @@ def CAPA(i, quebrado=False):
     if not quebrado:
         return s + ator(censor52, f"c{i}", 560, 1262, .98, "neutra", "frente", arm_l=(136, carimbo52()))
     inteiro = f'<g id="ci{i}">{carimbo52()}</g>'
-    cacos = (f'<g id="cq{i}" opacity="0">' + g(f"ca{i}", _p("M-68,-17 H4 L-8,-4 L6,6 L-6,17 H-68Z", fill=VERMELHO, sw=5) + txt(-34, 12, "PROI", 32, CREME), 404, 1238, 1, -8)
-             + g(f"cb{i}", _p("M4,-17 H68 V17 H-6 L6,6 L-8,-4Z", fill=VERMELHO, sw=5) + txt(36, 12, "BIDO", 32, CREME), 476, 1216, 1, 21) + "</g>")
+    cacos = (f'<g id="cq{i}" opacity="0">' + g(f"ca{i}", _p("M-68,-17 H4 L-8,-4 L6,6 L-6,17 H-68Z", fill=VERMELHO, sw=5) + txt(-34, 12, "PROI", 32, CREME), 428, 1165, 1, -8)
+             + g(f"cb{i}", _p("M4,-17 H68 V17 H-6 L6,6 L-8,-4Z", fill=VERMELHO, sw=5) + txt(36, 12, "BIDO", 32, CREME), 396, 1230, 1, 17) + "</g>")
     return s + ator(censor52, f"c{i}", 560, 1262, .98, "neutra", "frente", arm_l=(136, inteiro)) + cacos
 
 
