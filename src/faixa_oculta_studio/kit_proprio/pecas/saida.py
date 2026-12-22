@@ -3,7 +3,7 @@ S = []
 
 
 def scene(sid, d, art, html_over, js, dark=False, **_):
-    corpo = (f'<div class="fos-raiz"><div class="paper{" dark" if dark else ""}"></div><svg class="art" viewBox="0 0 {W} {H}">{art}</svg>{html_over}</div>')
+    corpo = (f'<div class="fos-raiz"><div class="paper{" dark" if dark else ""}"></div><svg class="art" viewBox="0 0 {W} {H}"><g id="{sid}-cam">{art}</g></svg>{html_over}</div>')
     _grava(sid, corpo, js)
 
 

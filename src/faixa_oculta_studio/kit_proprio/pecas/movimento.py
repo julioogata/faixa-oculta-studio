@@ -15,10 +15,11 @@ def pop(sel, t=0.05):
 esc = pop
 
 
-def osc(sel, vars_, d, periodo=.9):
-    """Vai e volta sem parar e termina no repouso."""
+def osc(sel, vars_, d, periodo=.9, t0=0, extra=""):
+    """Vai e volta sem parar e termina no repouso. t0 = começo; extra = mais propriedades (ex.: svgOrigin)."""
+    d = max(.1, d - t0)
     n = max(1, round(d / periodo))
-    return f'tl.to("{sel}",{{{vars_},duration:{d / n / 2:.4f},repeat:{2 * n - 1},yoyo:true,ease:"sine.inOut"}},0);'
+    return f'tl.to("{sel}",{{{vars_}{", " + extra if extra else ""},duration:{d / n / 2:.4f},repeat:{2 * n - 1},yoyo:true,ease:"sine.inOut"}},{t0});'
 
 
 def headbob(pid, d, px=7):

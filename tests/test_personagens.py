@@ -110,7 +110,7 @@ def test_gera_ficha_e_deixa_pronta_para_o_julio(ambiente):
     pasta = p.pasta / "personagens"
     assert (pasta / "personagens51.py").read_text() == CODIGO_BOM
     ficha = (pasta / "ficha.svg").read_text()
-    assert "BELCHIOR" in ficha and "ELIS REGINA" in ficha and ficha.count('<g id="fr00') == 8 and ficha.count('<g id="fr01') == 8 and ficha.count('<g id="fp1') == 6
+    assert "BELCHIOR" in ficha and "ELIS REGINA" in ficha and ficha.count('<g id="fr00') == 16 and ficha.count('<g id="fr01') == 16 and ficha.count('<g id="fp1') == 6
     # Três-quartos: a 2ª fileira passa pelo tres_quartos() (rosto em faixas + nariz de perfil); a de frente, não.
     assert 'a34c-fr010' in ficha and 'a34c-fr000' not in ficha and 'a34c-fp12' in ficha and 'a34c-fp10' not in ficha
     assert "capa do disco Alucinação, 1976" in ficha and 'width="2160"' in ficha  # fonte do traço; imagem em dobro

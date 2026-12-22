@@ -59,30 +59,110 @@ def tres_quartos(desenhar):
 
 
 # ---------- expressão planejada por cena ----------
-# As mesmas 4 expressões da ficha facial aprovada (o Studio confere que são iguais às de personagens.py).
+# As mesmas expressões da ficha facial aprovada (o Studio confere que são iguais às de personagens.py).
+getattr(desenhos, "MOUTHS", {}).update(deboche="M-28,-326 C-12,-322 6,-330 24,-350 C27,-354 32,-354 34,-350", tristao="M-26,-320 Q0,-350 26,-320",
+                       cerrada="M-24,-331 L24,-331")
+getattr(desenhos, "BROWS", {}).update(vilao=("M-58,-496 Q-36,-490 -7,-460", "M7,-460 Q36,-490 58,-496"))
 EXPRESSOES_FOS = {
     "neutra": {},
     "alegre": {"mouth": "grin", "brows": "up"},
     "surpresa": {"mouth": "o", "brows": "up", "lid": 0},
     "preocupada": {"mouth": "frown", "brows": "worried"},
+    "triste": {"mouth": "tristao", "brows": "worried", "lid": 0.55, "look": (0, 8)},
+    "apaixonada": {"mouth": "grin", "brows": "up", "closed": "heart", "cheeks": True},
+    "vilao": {"mouth": "deboche", "brows": "vilao", "lid": 0.42, "look": (5, 4)},
+    "dura": {"mouth": "cerrada", "brows": "angry", "lid": 0.35},
 }
 ANGULOS_FOS = ("frente", "tres_quartos")
+# O que faz o personagem ser ele mesmo vem só da ficha. Mudar isto numa cena reprova a cena.
+FOS_APARENCIA = {"hairk", "hairc", "color", "body", "skin", "headshape", "hatk", "hatc", "mustache", "nose", "ears", "pearls",
+                 "cabelo", "cor", "roupa", "cor_roupa", "pele", "barba", "bigode", "oculos", "chapeu", "mulher"}
+_FOS_FACE_ORDEM = ("brows", "mouth", "lid", "look", "cheeks", "mustache", "closed", "nose")  # ordem de desenhos.face
+_FOS_FACE_PADRAO = {"brows": "sleepy", "mouth": "flat", "lid": 0.45, "look": (0, 3), "cheeks": False, "closed": False}
+FOS_CABELO = {"cor": None}  # cor do último cabelo desenhado (para a nuca, quando o personagem está de costas)
+_fos_hair0 = getattr(desenhos, "hair", None)
 
 
-def ator(funcao, pid, x, y, s=1.0, expressao="neutra", angulo="frente", **kw):
+def _fos_hair(kind, color="#24201c"):
+    """O mesmo cabelo do kit, só que num grupo com nome, para balançar com um pequeno atraso."""
+    FOS_CABELO["cor"] = color
+    return f'<g class="fos-cab">{_fos_hair0(kind, color)}</g>'
+
+
+if _fos_hair0:
+    desenhos.hair = _fos_hair
+
+
+def _fos_rosto_extra(face0, expressao, sombra):
+    def rosto(pid, *a, **k):
+        s = face0(pid, *a, **k)
+        if expressao == "triste":  # lágrima
+            s += _p("M-40,-414 C-52,-394 -50,-380 -40,-379 C-30,-380 -28,-394 -40,-414Z", fill="#8CCBEF", sw=3)
+        if sombra:  # sombra de vilão na metade de cima do rosto
+            s += '<path d="M-81,-432 C-82,-486 -60,-546 0,-546 C60,-546 82,-486 81,-432 C50,-446 -50,-446 -81,-432Z" fill="#1b1424" opacity=".42"/>'
+        return s
+    return rosto
+
+
+def _fos_rosto_reacao(face0, antes):
+    """Dois rostos: o de antes (some) e o da expressão. Parado, aparece o da expressão."""
+    def rosto(pid, *a, **k):
+        a0, novo = list(a), {**_FOS_FACE_PADRAO, **EXPRESSOES_FOS[antes]}
+        for n, v in novo.items():
+            j = _FOS_FACE_ORDEM.index(n)
+            if j < len(a0):
+                a0[j] = v
+            else:
+                k = {**k, n: v}
+        gente = globals().get("FOS_PESSOAS", {})
+        if pid in gente:
+            gente[pid + "q"] = gente[pid]
+        return f'<g id="{pid}-f0" opacity="0">{face0(pid + "q", *a0, **k)}</g><g id="{pid}-f1">{face0(pid, *a, **k)}</g>'
+    return rosto
+
+
+def _fos_nuca(pid, *a, **k):
+    """Personagem de costas: no lugar do rosto, a nuca com a cor do cabelo."""
+    cor = FOS_CABELO["cor"]
+    return "" if not cor else (_p("M0,-546 C62,-546 82,-482 80,-412 C78,-366 60,-340 34,-326 C12,-336 -12,-336 -34,-326 C-60,-340 -78,-366 -80,-412 C-82,-482 -62,-546 0,-546Z", fill=cor, sw=5)
+                               + _p("M-30,-500 C-40,-450 -38,-400 -28,-360 M0,-510 C-4,-450 -2,-400 2,-356 M32,-500 C42,-450 40,-400 28,-360", sw=3))
+
+
+def ator(funcao, pid, x, y, s=1.0, expressao="neutra", angulo="frente", antes=None, sombra=False, costas=False, olhar=False, **kw):
     """Um personagem aprovado numa cena, com a expressão e o ângulo do plano de expressões.
 
     Ex.: ator(sandy, "sa4", 360, 1090, 1.0, "surpresa", "tres_quartos", arm_l=(130, None))
     A expressão manda na boca e nas sobrancelhas; os outros parâmetros (braços, olhar, flip...) passam direto.
-    O grupo leva marcas (data-fos-*) que o Studio lê para conferir a cena contra o plano.
+    antes: expressão que aparece primeiro (a troca é animada por fos_reage); sombra: sombra de vilão no rosto;
+    costas: de costas para a câmera.
+    O grupo leva marcas (data-fos-*) que o Studio lê para conferir a cena contra o plano e contra a ficha.
     """
-    if expressao not in EXPRESSOES_FOS:
+    if expressao not in EXPRESSOES_FOS or (antes and antes not in EXPRESSOES_FOS):
         raise ValueError(f"expressão fora da ficha aprovada: {expressao}")
     if angulo not in ANGULOS_FOS:
         raise ValueError(f"ângulo desconhecido: {angulo}")
+    fora = ",".join(sorted(set(kw) & FOS_APARENCIA))
     params = dict(kw)
     params.update(EXPRESSOES_FOS[expressao])
-    desenhar = lambda: funcao(pid, x, y, s, **params)  # noqa: E731
-    svg = tres_quartos(desenhar) if angulo == "tres_quartos" else desenhar()
+    face0 = desenhos.face
+    FOS_CABELO["cor"] = None
+    try:
+        desenhos.face = _fos_nuca if costas else _fos_rosto_extra(face0, expressao, sombra)
+        if angulo == "tres_quartos" and not costas:
+            desenhos.face = _a34_rosto(desenhos.face)
+        if antes and antes != expressao and not costas:
+            desenhos.face = _fos_rosto_reacao(desenhos.face, antes)
+        while True:
+            try:
+                svg = funcao(pid, x, y, s, **params)
+                break
+            except TypeError as e:  # personagem do kit que não aceita algum detalhe do rosto: fica sem ele
+                m = re.search(r"unexpected keyword argument '(\w+)'|multiple values for (?:keyword )?argument '(\w+)'", str(e))
+                nome = m and (m[1] or m[2])
+                if not nome or nome not in params or nome in ("mouth", "brows"):
+                    raise
+                params.pop(nome)
+    finally:
+        desenhos.face = face0
     return (f'<g data-fos-ator="{funcao.__name__}" data-fos-pid="{pid}" data-fos-expressao="{expressao}" '
-            f'data-fos-angulo="{angulo}">{svg}</g>')
+            f'data-fos-angulo="{angulo}"' + (f' data-fos-fora="{fora}"' if fora else "") + f'>{svg}</g>')

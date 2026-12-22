@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("pacote", help="gera legenda, título, fontes e conferência do projeto")
     s.add_argument("projeto")
 
-    s = sub.add_parser("ficha", help="ficha facial (4 expressões, frente e três-quartos) de personagens que já estão no kit")
+    s = sub.add_parser("ficha", help="ficha facial (8 expressões, frente e três-quartos) de personagens que já estão no kit")
     s.add_argument("funcoes", nargs="+", help="nomes das funções do kit (ex.: sandy junior)")
     s.add_argument("--saida", default=None, help="pasta da ficha (padrão: studio-projetos/_fichas/<nomes>)")
 

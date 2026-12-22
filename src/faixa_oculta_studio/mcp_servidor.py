@@ -142,7 +142,7 @@ def criar_servidor() -> Any:
     @_seguro
     def gerar_personagens(projeto: str) -> dict:
         """Cria a bíblia de personagens do roteiro: a IA desenha no traço do kit e o Studio monta a ficha
-        (4 expressões em close e 3 poses) e confere. Gasta créditos da API da Anthropic; diga o custo ao Julio."""
+        (8 expressões em close e 3 poses) e confere. Gasta créditos da API da Anthropic; diga o custo ao Julio."""
         return servico.gerar_personagens(carregar(), projeto)
 
     @mcp.tool()
@@ -157,7 +157,7 @@ def criar_servidor() -> Any:
     @mcp.tool()
     def entregar_personagens(projeto: str, resposta: str) -> list:
         """Entrega os personagens que você desenhou (JSON no formato pedido por gerar_personagens).
-        Devolve os problemas encontrados e a imagem da ficha (4 expressões e 3 poses de cada um) para você conferir."""
+        Devolve os problemas encontrados e a imagem da ficha (8 expressões e 3 poses de cada um) para você conferir."""
         return _com_imagem(_seguro(servico.entregar_desenho)(carregar(), projeto, "personagens", resposta))
 
     @mcp.tool()

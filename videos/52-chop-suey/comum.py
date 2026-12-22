@@ -68,7 +68,7 @@ def VIDEO(i, x, y, w, h, dentro):
              + _p(f"M{-w / 2 + 28},{h / 2 - 46} l24,14 l-24,14Z", fill=CREME, sw=2), x, y)
 
 
-CAM = camera  # câmera padrão do Studio (cam_crash, cam_arco, cam_whip_sai...)
+CAM = camera  # câmera provisória (camera_antiga.py), só nas cenas ainda não refeitas
 
 
 def BATE(sel, t, rot=0):
@@ -101,19 +101,29 @@ def AGENTE(pid, x, y, s=1.0, **kw):
     return recol(person(pid, x, y, s, **d).replace("#C0392B", "#17171D"), PELE_CENSOR, NAR_CENSOR)
 
 
+def NOME52(x, y, t, tam=22):
+    """Etiqueta de nome desenhada na cena: anda junto com a pessoa quando a câmera se mexe."""
+    w = round(len(t) * tam * .74 + tam * 1.1)
+    return f'<rect x="{x - w / 2:.0f}" y="{y}" width="{w}" height="{round(tam * 1.4)}" rx="10" fill="{INK}"/>' + txt(x, y + round(tam * 1.06), t, tam, CREME, "Inter")
+
+
 def CAPA(i, quebrado=False):
-    s = (floor(1090) + PODIO(i) + TROFEU(i, 190, 912, .72)
-         + ator(serj52, f"s{i}", 92, 914, .5, "alegre", "frente", arm_l=(140, None), arm_r=(-20, None))
-         + ator(daron52, f"d{i}", 290, 914, .5, "alegre", "frente")
-         + PAPEL(i, 187, 1190, .92, "???", -3))
+    """As 4 camadas da capa (fundo, meio, ator, frente). A composição é a mesma na capa e no loop."""
+    meio = (PODIO(i) + TROFEU(i, 190, 912, .72) + ator(serj52, f"s{i}", 92, 914, .5, "alegre", "frente", arm_l=(140, None), arm_r=(-20, None))
+            + ator(daron52, f"d{i}", 290, 914, .5, "alegre", "frente") + PAPEL(i, 187, 1190, .92, "???", -3) + NOME52(92, 914, "SERJ") + NOME52(290, 914, "DARON"))
     if not quebrado:
-        return s + ator(censor52, f"c{i}", 560, 1262, .98, "neutra", "frente", arm_l=(136, carimbo52()))
+        return floor(1090), meio, "", ator(censor52, f"c{i}", 560, 1262, .98, "neutra", "frente", arm_l=(136, carimbo52())) + NOME52(560, 1150, "O CENSOR", 26)
     inteiro = f'<g id="ci{i}">{carimbo52()}</g>'
     cacos = (f'<g id="cq{i}" opacity="0">' + g(f"ca{i}", _p("M-68,-17 H4 L-8,-4 L6,6 L-6,17 H-68Z", fill=VERMELHO, sw=5) + txt(-34, 12, "PROI", 32, CREME), 428, 1165, 1, -8)
              + g(f"cb{i}", _p("M4,-17 H68 V17 H-6 L6,6 L-8,-4Z", fill=VERMELHO, sw=5) + txt(36, 12, "BIDO", 32, CREME), 396, 1230, 1, 17) + "</g>")
-    return s + ator(censor52, f"c{i}", 560, 1262, .98, "neutra", "frente", arm_l=(136, inteiro)) + cacos
+    return floor(1090), meio, "", ator(censor52, f"c{i}", 560, 1262, .98, "neutra", "frente", arm_l=(136, inteiro)) + cacos + NOME52(560, 1150, "O CENSOR", 26)
 
 
 def TITULO(i):
-    return (big(f"tt{i}", f'ELES FORAM NÚMERO 1<br>NO DIA DO 11 DE SETEMBRO.<br>E FORAM {OR("CENSURADOS")}.', 262, 88, "left:14px;right:14px")
-            + tag(f"n1{i}", "SERJ", 46, 914, "font-size:22px") + tag(f"n2{i}", "DARON", 236, 914, "font-size:22px") + tag(f"n3{i}", "O CENSOR", 470, 1200, "font-size:26px"))
+    return big(f"tt{i}", f'ELES FORAM NÚMERO 1<br>NO DIA DO 11 DE SETEMBRO.<br>E FORAM {OR("CENSURADOS")}.', 262, 88, "left:14px;right:14px")
+
+
+def COM52(cena, depois=""):
+    """Soma o papel da história, na frente, a uma cena pronta do m_cine; a mão gigante fica com a pele do Censor."""
+    sid, arte, over, js = cena
+    return sid, arte.replace(PELE, PELE_CENSOR) + depois, over, js

@@ -29,6 +29,7 @@ from ..ia import ClienteBase, Pedido
 from ..projeto import Projeto
 from .formatos import LAYOUTS, Layout, regras_do_formato
 from .kit import ErroDesenho, Kit, conferir_codigo
+from . import cinema
 from .personagens import EXPRESSOES
 from .rasterizar import ErroRasterizar, para_png
 
@@ -52,18 +53,22 @@ Regras do canal que valem para toda cena:
 - A animação mexe a cena o tempo todo (o kit tem osc, headbob, slam, pop, jig...). Nenhum trecho parado.
 - Não chame finish(); não abra arquivos; não importe módulos. AUDIO, DUR e T já estão definidos.
 
-Câmera (padrão do canal): cada cena de narração tem UM movimento próprio, escolhido pelo que ela conta, e nunca o mesmo
-da cena anterior. Se o roteiro disser o movimento da cena, é esse que vale. Ponha o desenho em camera(i, arte, fundo=,
-frente=) e some um destes à animação (x, y = ponto para onde a câmera vai; os textos ficam fora da câmera):
-- cam_crash(i, d, x, y, zoom=1.3): salto brusco para um rosto ou objeto (vilão, choque, piada).
-- cam_whip_sai(i, d) no fim de uma cena + cam_whip_entra(i + 1, d) na seguinte: chicote entre duas cenas ligadas.
-- cam_sobe(i, d, altura): sobe acompanhando algo que cresce (desenhe acima do quadro, com y negativo).
-- cam_triunfo(i, d): começa baixo e perto, sobe e abre (vitória, virada).
-- cam_arco(i, d, lado): gira em volta da banda ou do grupo; ponha cenário em fundo= e objetos em frente=.
-- cam_push(i, d, x, y): avança até o detalhe. cam_recuo(i, d, x, y, zoom): abre e revela o tamanho do problema.
-- cam_impacto(i, d, t, x, y): batida com tremor (carimbo, porta, queda). cam_treme(i, t) soma o tremor a outra câmera.
-- cam_lateral(i, d, lado): acompanha quem anda. cam_parada(i, d): quase parada, para silêncio e tensão.
-- cam_lento(i, d, x, y): zoom lento; só para uma palavra ou revelação, no máximo 2 vezes no vídeo.
+Linguagem de cinema (padrão do canal; o visual não muda, muda onde a câmera está e como ela anda):
+- Toda cena de narração usa *m_cine(i, apelido, fundo, atores, objeto=, carimbo=, quando=, plano=, camera=, acao=, ...) ou,
+  quando o desenho é próprio, *fos_cine(i, apelido, fundo=, meio=, ator=, frente=, over=, js=, plano=, camera=, quando=, foco=).
+  As 4 camadas andam em velocidades diferentes (profundidade). Título, carimbo e legenda ficam parados. O fundo passa 60 px do quadro.
+- Enquadramento (plano), pelo menos 4 no vídeo e nunca o mesmo em cortes seguidos: contra (câmera no chão, quem manda),
+  plongee (de cima, quem perde), extremo (close no rosto), holandes (torto, algo errado), ombro (por cima do ombro),
+  aberto (pequeno no espaço vazio), forcada (mão ou objeto gigante na câmera, no máximo 4), perto, medio.
+  Em desenho próprio, fos_no_plano(plano, (funcao, "expressao"), pid, x, pe, s) deforma o personagem.
+- Câmera ousada, no máximo 8 no vídeo, nunca em cortes seguidos: crash (choque, vilão), contra (virada), whip (dois
+  personagens), dolly (revelação), orbita (objeto no desfecho), rampa (gesto forte). Entre elas: empurra, recua, varre ou leve.
+- A câmera CHEGA na palavra (quando=segundo da palavra), passa um pouco e assenta. Nada anda em velocidade constante.
+  Antes do golpe mais forte, a cena quase para por um instante.
+- Emenda: 3 a 6 por vídeo, só entre cenas ligadas. sai="esquerda" numa cena pede entra="esquerda" na seguinte (também direita,
+  cima, baixo, dentro). O corte cai no meio do movimento. Escolha uma direção principal e guarde a contrária para a volta no tempo.
+- Todo efeito tem causa no mesmo quadro: o papel voa porque o carimbo bateu. O objeto da história atravessa os cortes no
+  mesmo lugar da tela. Se o roteiro disser a câmera da cena, é essa que vale.
 
 Expressão planejada por cena (rosto aprovado na ficha):
 - Antes de desenhar, planeje em 'cenas' cada personagem de cada cena: função, pid, expressão, ângulo e o motivo,
@@ -333,20 +338,10 @@ def _problemas_estrutura(cortes: list[Corte], previa: dict[str, Any]) -> list[di
 
 
 def conferir_camera(cortes: list[Corte], previa: dict[str, Any]) -> list[dict[str, Any]]:
-    """Cada cena de narração tem câmera própria, sem repetir a anterior e sem virar tudo zoom lento.
-
-    Só vale para vídeo de verdade (8 cenas de narração ou mais)."""
-    por_inicio = {round(c["inicio"], 2): c.get("cameras", []) for c in previa.get("cenas", [])}
-    cenas = [(c.indice, por_inicio.get(round(c.inicio_s, 2), [])) for c in cortes if c.tipo == "narracao"]
-    if len(cenas) < 8:
-        return []
-    problemas = [{"cena": i, "problema": "sem movimento de câmera: use camera() e uma das cam_*"} for i, cams in cenas if not cams]
-    for (_, a), (i, b) in zip(cenas, cenas[1:]):
-        if a and b and a[0] == b[0] and a[0] != "whip":
-            problemas.append({"cena": i, "problema": f"câmera '{b[0]}' igual à da cena anterior: escolha outra"})
-    lentas = [i for i, cams in cenas if "lento" in cams]
-    problemas += [{"cena": i, "problema": "zoom lento demais no vídeo (no máximo 2 cenas): use outra câmera"} for i in lentas[2:]]
-    return problemas
+    """Enquadramentos, câmeras e emendas contra o padrão de cinema do canal (regras em cinema.py)."""
+    por_inicio = {round(c["inicio"], 2): c.get("cinema") for c in previa.get("cenas", [])}
+    return cinema.conferir([(c.indice, c.fim_s - c.inicio_s, json.loads(por_inicio.get(round(c.inicio_s, 2)) or "{}"), c.tipo)
+                            for c in cortes if c.tipo in ("capa", "narracao", "loop")])
 
 
 _MARCA = re.compile(r'data-fos-ator="([^"]+)" data-fos-pid="([^"]+)" data-fos-expressao="([^"]+)" data-fos-angulo="([^"]+)"')

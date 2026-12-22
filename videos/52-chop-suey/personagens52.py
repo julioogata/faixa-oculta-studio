@@ -52,7 +52,16 @@ def _face52(pid, brows="soft", mouth="flat", lid=0.3, look=(0, 3), cheeks=False,
     return _f52(pid, brows, mouth, lid, look, cheeks, mustache, closed, nose)
 
 
-desenhos.hair, desenhos.torso, desenhos.face = _hair52, _torso52, _face52
+
+def _hair52v(kind, color="#24201c"):  # o mesmo cabelo, num grupo com nome: balança com um pequeno atraso
+    s = _hair52(kind, color)
+    if kind in ("serj52", "daron52", "censor52"):
+        FOS_CABELO["cor"] = color
+        return f'<g class="fos-cab">{s}</g>'
+    return s
+
+
+desenhos.hair, desenhos.torso, desenhos.face = _hair52v, _torso52, _face52
 SERJ_BACK = "".join(circ(x, y, r, CAB52, 5) for x, y, r in ((-104, -470, 32), (-112, -420, 34), (-108, -366, 34), (-92, -322, 30), (104, -470, 32), (112, -420, 34), (108, -366, 34), (92, -322, 30), (-84, -528, 36), (84, -528, 36), (-40, -574, 38), (40, -574, 38), (0, -586, 36)))
 SERJ_BACK += _p("M-92,-520 H92 L100,-320 H-100Z", fill=CAB52, sw=.1)
 DARON_BACK = _p("M0,-584 C-100,-588 -118,-500 -110,-420 L-122,-336 L-98,-350 L-92,-306 L-62,-330 L62,-330 L92,-306 L98,-350 L122,-336 L110,-420 C118,-500 100,-588 0,-584Z", fill=CAB52, sw=5)

@@ -3,7 +3,7 @@
 Para cada personagem do roteiro, a IA (Claude) escreve o desenho em Python no mesmo traço do kit
 (personagensNN.py), ou reaproveita um personagem que o kit já tem. O Studio então:
 1. confere e roda o código no kit (sem mexer no kit);
-2. monta a ficha facial: rosto em close com 4 expressões, de frente e em três-quartos (8 closes), corpo inteiro em
+2. monta a ficha facial: rosto em close com 8 expressões, de frente e em três-quartos (16 closes), corpo inteiro em
    3 poses, nome, traços e a fonte de referência de cada traço; a imagem sai em dobro para ver com zoom;
 3. manda a ficha (imagem) para a IA conferir se cada traço do roteiro aparece e se o padrão do canal se manteve;
 4. se algo falhar, pede correção com a lista de problemas (até o limite de regerações do config);
@@ -30,7 +30,12 @@ EXPRESSOES = {  # nome -> parâmetros do person() do kit
     "alegre": {"mouth": "grin", "brows": "up"},
     "surpresa": {"mouth": "o", "brows": "up", "lid": 0},
     "preocupada": {"mouth": "frown", "brows": "worried"},
+    "triste": {"mouth": "tristao", "brows": "worried", "lid": 0.55, "look": (0, 8)},
+    "apaixonada": {"mouth": "grin", "brows": "up", "closed": "heart", "cheeks": True},
+    "vilao": {"mouth": "deboche", "brows": "vilao", "lid": 0.42, "look": (5, 4)},
+    "dura": {"mouth": "cerrada", "brows": "angry", "lid": 0.35},
 }
+ROTULOS = {"vilao": "vilão"}
 ANGULOS = ("frente", "três-quartos")  # três-quartos: tres_quartos() das peças do Studio (nas cenas: "tres_quartos")
 POSES = {  # nome -> (parâmetros, em três-quartos?)
     "parado": ({}, False),
@@ -165,6 +170,10 @@ def _pedido_desenho(kit: Kit, projeto: Projeto, numero: int, correcao: str = "",
     return Pedido(fixo=fixo, mensagem="\n".join(linhas), esquema=ESQUEMA_PERSONAGENS, esforco="high")
 
 
+def _chamada_rosto(funcao: str, pid: str, expressao: str, angulo: str) -> str:
+    return f'ator({funcao}, "{pid}", 0, 0, 1.0, "{expressao}", "{"frente" if angulo == "frente" else "tres_quartos"}")'
+
+
 def _chamada(funcao: str, pid: str, kw: dict, tres_quartos: bool) -> str:
     expr = f'{funcao}("{pid}", 0, 0, 1.0, **{kw!r})'
     return f"tres_quartos(lambda: {expr})" if tres_quartos else expr
@@ -174,19 +183,21 @@ def _chamadas_ficha(fichas: list[FichaPersonagem]) -> dict[str, str]:
     chamadas: dict[str, str] = {}
     for i, f in enumerate(fichas):
         for a, angulo in enumerate(ANGULOS):
-            for j, kw in enumerate(EXPRESSOES.values()):
-                chamadas[f"{i}-rosto-{a}-{j}"] = _chamada(f.funcao, f"fr{i}{a}{j}", kw, angulo != "frente")
+            for j, nome in enumerate(EXPRESSOES):
+                chamadas[f"{i}-rosto-{a}-{j}"] = _chamada_rosto(f.funcao, f"fr{i}{a}{j}", nome, angulo)
         for j, (kw, tq) in enumerate(POSES.values()):
             chamadas[f"{i}-pose-{j}"] = _chamada(f.funcao, f"fp{i}{j}", kw, tq)
     return chamadas
 
 
 def montar_ficha_svg(fichas: list[FichaPersonagem], desenhos: dict[str, str]) -> str:
-    """Ficha facial, 1080 de largura (a imagem sai em dobro): por personagem, 4 expressões de frente, as mesmas 4
+    """Ficha facial, 1080 de largura (a imagem sai em dobro): por personagem, 8 expressões de frente, as mesmas 8
     em três-quartos e 3 poses de corpo inteiro, com os traços e a fonte de referência de cada um."""
     larg, alt_rosto, alt_corpo = 1080, 300, 520
     alturas_titulo = [90 + 24 * len(f.referencias) for f in fichas]
-    blocos = [t + alt_rosto * len(ANGULOS) + alt_corpo + 30 for t in alturas_titulo]
+    filas = -(-len(EXPRESSOES) // 4)  # 4 rostos por fileira
+    alt_rostos = alt_rosto * len(ANGULOS) * filas
+    blocos = [t + alt_rostos + alt_corpo + 30 for t in alturas_titulo]
     altura = max(sum(blocos), 200)
     partes = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{larg * ZOOM_FICHA}" height="{altura * ZOOM_FICHA}" '
               f'viewBox="0 0 {larg} {altura}">',
@@ -204,11 +215,11 @@ def montar_ficha_svg(fichas: list[FichaPersonagem], desenhos: dict[str, str]) ->
         for a, angulo in enumerate(ANGULOS):
             for j, nome in enumerate(EXPRESSOES):
                 svg = desenhos.get(f"{i}-rosto-{a}-{j}", "")
-                partes.append(_celula(svg, j * (larg / 4), y0 + alt_titulo + a * alt_rosto, larg / 4, alt_rosto,
-                                      "-150 -640 300 400", f"{nome} · {angulo}"))
+                partes.append(_celula(svg, j % 4 * (larg / 4), y0 + alt_titulo + (a * filas + j // 4) * alt_rosto, larg / 4,
+                                      alt_rosto, "-150 -640 300 400", f"{ROTULOS.get(nome, nome)} · {angulo}"))
         for j, nome in enumerate(POSES):
             svg = desenhos.get(f"{i}-pose-{j}", "")
-            partes.append(_celula(svg, j * (larg / 3), y0 + alt_titulo + alt_rosto * len(ANGULOS), larg / 3, alt_corpo,
+            partes.append(_celula(svg, j * (larg / 3), y0 + alt_titulo + alt_rostos, larg / 3, alt_corpo,
                                   "-260 -660 520 700", nome))
     partes.append("</svg>")
     return "\n".join(partes)
@@ -231,7 +242,7 @@ def _pedido_conferencia(projeto: Projeto, fichas: list[FichaPersonagem], imagem:
               "Para cada personagem: o roteiro pede os traços abaixo. Eles aparecem e dá para reconhecer a pessoa?",
               "Confira também o padrão do canal: contorno preto grosso, cores chapadas, corpo de palito, cabeça grande, "
               "nada cortado ou fora do lugar (cabelo solto da cabeça, olhos fora do rosto, braço quebrado), "
-              "e as 4 expressões precisam ser diferentes entre si.",
+              "e as 8 expressões precisam ser diferentes entre si.",
               "Rosto: a 1ª fileira de closes é de frente e a 2ª em três-quartos. Nas duas tem que ser a mesma pessoa, com "
               "os mesmos traços (bigode, barba, óculos, brincos viram junto com o rosto, nada fica parado de frente).",
               ""]

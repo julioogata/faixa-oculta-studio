@@ -14,6 +14,8 @@ import re
 import unicodedata
 from typing import Any
 
+from . import cinema
+
 CATALOGO_MOLDES = """Moldes locais (peças do Studio, opcionais): uma cena inteira numa linha, add(i, *molde(...)).
 Use quando a cena for simples; para algo especial, desenhe com as peças do kit como sempre.
 - m_capa(i, apelido, [(funcao, expressao[, angulo]), ...até 3], titulo_html, nomes=("NOME", ...), fundo="pautado")
@@ -113,6 +115,7 @@ def rascunho_por_moldes(cortes: list[Any], personagens: list[dict[str, Any]], ti
     capa = chars[:3]
     exprs_capa = [("alegre" if k == 0 else "neutra") for k in range(len(capa))]
     cenas = []
+    planos_do_video: list[tuple[dict[str, Any], Any, str, tuple[Any, ...]]] = []
 
     def plano(funcao: str, pid: str, expr: str, angulo: str, motivo: str) -> dict[str, str]:
         return {"funcao": funcao, "pid": pid, "expressao": expr, "angulo": angulo, "motivo": motivo}
@@ -182,6 +185,7 @@ def rascunho_por_moldes(cortes: list[Any], personagens: list[dict[str, Any]], ti
             a = ano.group(1)
             cod = f"add({i}, *m_objeto({i}, \"ano{a}\", (\"ano\", \"{a}\"), f'EM {{OR(\"{a}\")}}'{spec}))"
             resumo = f"a data {ano.group(1)}"
+            cine = (pl, ("calendario", a), f"f'EM {{OR(\"{a}\")}}'", ("",))
         elif len(citados) >= 2:
             (f1, n1), (f2, n2) = citados[:2]
             e1, e2 = expr_de(f1), expr_de(f2)
@@ -190,32 +194,70 @@ def rascunho_por_moldes(cortes: list[Any], personagens: list[dict[str, Any]], ti
                    f"nomes=({_py(nm[0])}, {_py(nm[1])})))")
             pl = [plano(f1, f"p{i}a", e1, "tres_quartos", texto), plano(f2, f"p{i}b", e2, "tres_quartos", texto)]
             resumo = f"{n1} e {n2}"
+            cine = (pl, None, carimbo, nm)
         elif citados or not chars:
             f, n = citados[0] if citados else (None, "")
             obj = _objeto_do_texto(t)
             if f:
                 e = expr_de(f)
                 objeto = f', objeto=("{obj}",)' if obj in ("ideia", "duvida") else ""
+                nome = nome_se_novo(f, n)
                 cod = (f'add({i}, *m_personagem({i}, "{apelido}", ({f}, "{e}"), {carimbo}, '
-                       f"nome={_py(nome_se_novo(f, n))}{objeto}))")
+                       f"nome={_py(nome)}{objeto}))")
                 pl = [plano(f, f"p{i}", e, "tres_quartos" if objeto else "frente", texto)]
                 resumo = n
+                cine = (pl, (obj,) if objeto else None, carimbo, (nome,))
             else:
                 cod, pl, resumo = _cena_objeto(i, apelido, obj, carimbo, titulo), [], obj
+                cine = (pl, _objeto_cine(obj, titulo), carimbo, ())
         else:  # ninguém citado: o objeto do trecho, com o protagonista olhando
             obj = _objeto_do_texto(t)
             f = chars[0][0]
             e = expr_de(f)
             cod = _cena_objeto(i, apelido, obj, carimbo, titulo, f'({f}, "{e}")')
             pl, resumo = [plano(f, f"p{i}", e, "tres_quartos", texto)], obj
+            cine = (pl, _objeto_cine(obj, titulo), carimbo, ())
         cenas.append({"indice": i, "resumo": resumo, "objeto_central": bool(objeto_central and _sem_acento(objeto_central) in t),
                       "personagens": pl, "codigo": cod})
-    ordem = ("push", "arco", "crash", "lateral", "recuo", "triunfo")
-    for n, (c, corte) in enumerate((c, k) for c, k in zip(cenas, cortes) if k.tipo == "narracao"):
-        nome = "parada" if any(p["expressao"] == "preocupada" for p in c["personagens"]) and n % 2 else ordem[n % len(ordem)]
-        c["codigo"] = re.sub(r"^(add\(\d+, )\*(m_.*)\)$", rf'\1*com_camera({c["indice"]}, \2, "{nome}"))', c["codigo"], flags=re.S)
+        planos_do_video.append((cenas[-1], c, apelido, cine))
+    _dirigir(planos_do_video)
     return {"comum": "# cenas montadas com os moldes locais do Studio (módulo 5)\n", "cenas": cenas,
             "observacoes": "Rascunho local por moldes (sem IA). Confira a folha e ajuste o que quiser."}
+
+
+def _objeto_cine(obj: str, titulo: str) -> tuple[str, ...]:
+    return (obj, *(x[:12] for x in titulo.upper().split()[:2])) if obj == "disco" else (obj,)
+
+
+def _dirigir(cortes: list[tuple[dict[str, Any], Any, str, tuple[Any, ...]]]) -> None:
+    """Direção do rascunho sem IA: um enquadramento e uma câmera por corte, dentro dos limites de cinema.py."""
+    anterior, ousou, ousadas, easing = "", False, 0, 0
+    for n, (cena, corte, apelido, (pl, objeto, carimbo, nomes)) in enumerate(cortes):
+        i, d = cena["indice"], corte.fim_s - corte.inicio_s
+        triste = any(p["expressao"] == "preocupada" for p in pl)
+        if len(pl) == 2 or not pl:
+            opcoes = ("medio", "holandes")
+        elif objeto:
+            opcoes = ("plongee", "holandes", "medio") if triste else ("medio", "contra", "holandes")
+        else:
+            opcoes = ("plongee", "aberto", "perto") if triste else ("contra", "perto", "holandes", "medio")
+        plano = next(o for o in opcoes[n % len(opcoes):] + opcoes if o != anterior)
+        ousada = "orbita" if not pl else "contra" if plano == "contra" else "dolly"
+        pode = not ousou and n % 3 == 0 and ousadas < cinema.MAX_OUSADAS - 1 and d >= cinema.TEMPO_MINIMO[ousada]
+        if pode:
+            camera, ousadas = ousada, ousadas + 1
+        elif d >= .8:
+            camera, easing = cinema.EASING[easing % 3], easing + 1
+        else:
+            camera = "leve"
+        anterior, ousou = plano, pode
+        angulo = "tres_quartos" if len(pl) == 2 or (pl and objeto and plano in ("medio", "holandes")) else "frente"
+        for p in pl:
+            p["angulo"] = angulo
+        atores = ", ".join(f'({p["funcao"]}, "{p["expressao"]}")' for p in pl)
+        obj = f", objeto=({', '.join(map(_py, objeto))},)" if objeto else ""
+        cena["codigo"] = (f'add({i}, *m_cine({i}, "{apelido}", "pautado", [{atores}]{obj}, carimbo={carimbo}, nomes=({", ".join(map(_py, nomes))}{"," if nomes else ""}), '
+                          f'plano="{plano}", camera="{camera}", impacto={corte.inicio_s + d * .45:.2f}))')
 
 
 def _objeto_do_texto(t: str) -> str:

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-COMUM = (Path(__file__).parent / "comum.py").read_text(encoding="utf-8")
+COMUM = "\n".join((Path(__file__).parent / n).read_text(encoding="utf-8") for n in ("camera_antiga.py", "comum.py"))
 P = lambda f, pid, e, a, m: {"funcao": f, "pid": pid, "expressao": e, "angulo": a, "motivo": m}  # noqa: E731
 SE = lambda i, e="alegre", a="frente", m="reage": P("serj52", f"s{i}", e, a, m)  # noqa: E731
 DA = lambda i, e="alegre", a="frente", m="reage": P("daron52", f"d{i}", e, a, m)  # noqa: E731
@@ -10,24 +10,29 @@ CE = lambda i, e="neutra", a="frente", m="despreza": P("censor52", f"c{i}", e, a
 
 CENAS = [
     ("capa: banda no pódio, censor com o carimbo", [SE(0), DA(0), CE(0)],
-     '''add(0, "c0-capa", CAM(0, CAPA(0)), TITULO(0),
-    lambda d: f'' + cam_crash(0, d, 540, 800, 1.1, .9) + headbob("s0", d, 8) + headbob("d0", d, 8) + osc("#tr0", "y: -7", d, .8) + osc("#c0-arml", "rotation: 5", d, .8))'''),
-    ("crash zoom no vilão", [CE(1)],
-     '''add(1, "c1-vilao", CAM(1, floor(1090) + PAPEL(1, 170, 1190, .8, "???", -4) + ator(censor52, "c1", 420, 1262, 1.35, "neutra", "frente", arm_l=(140, carimbo52()))),
-    cst("st1", f'{OR("O CENSOR")}', 200, 130),
-    lambda d: cam_crash(1, d, 420, 690, 1.32, .02) + slam("#st1", .12, -3, "c1"))'''),
-    ("e foram censurados: o carimbo bate no papel", [CE(2, "alegre")],
-     '''add(2, "c2-censurados", CAM(2, floor(1090) + ator(censor52, "c2", 520, 1262, 1.05, "alegre", "frente", carimbo=False, arm_l=(74, None)) + PAPEL(2, 220, 800, 1.3, "???", -4) + SELO(2, 232, 880, .95)),
-    cst("st2", f'{OR("CENSURADOS")}', 200, 140),
-    lambda d: cam_impacto(2, d, .56, 40, 840, 1.14) + BATE("#se2", .42) + slam("#st2", at(2, 4.75), -3, "c2"))'''),
-    ("uma semana antes: 4 de setembro", [],
-     '''add(3, "c3-calendario", CAM(3, floor(1090) + calpage("cl3", 360, 650, 1.75, "SET 2001", "4", 240) + PAPEL(3, 360, 1200, .85, "???", 2)),
-    cst("st3", f'UMA SEMANA {OR("ANTES")}', 190, 90),
-    lambda d: cam_whip_sai(3, d) + pop("#cl3", .02) + balanca("#cl3", d, 2, 1.2) + slam("#st3", at(3, 6.17), -2, "c3"))'''),
-    ("a banda lança Toxicity", [SE(4), DA(4)],
-     '''add(4, "c4-toxicity", CAM(4, floor(1040) + calpage("cl4", 620, 470, .55, "SET", "4") + ator(serj52, "s4", 190, 1225, .92, "alegre", "frente", arm_r=(-150, None)) + ator(daron52, "d4", 545, 1225, .92, "alegre", "frente") + disco("ds4", 330, 480, 128, "", "") + capa_lp("lp4", 330, 480, .95, "TOXICITY", "#B5A03A", -5) + PAPEL(4, 365, 1232, .42, "???", 3)),
-    cst("st4", f'{OR("TOXICITY")}', 170, 128) + tag("n14", "SERJ TANKIAN", 60, 1126, "font-size:26px") + tag("n24", "DARON MALAKIAN", 400, 1126, "font-size:26px"),
-    lambda d: cam_whip_entra(4, d) + 'tl.fromTo("#n14,#n24",{opacity:0},{opacity:1,duration:.12},.36);' + 'tl.fromTo("#ds4",{x:0},{x:92,duration:.6,ease:"back.out(1.6)"},.9);' + slam("#st4", at(4, 9.06), -3, "c4") + headbob("s4", d, 10) + headbob("d4", d, 10) + jump("s4", 1.0, 34) + jump("d4", 1.25, 34))'''),
+     '''add(0, *fos_cine(0, "capa", *CAPA(0), over=TITULO(0), plano="medio", camera="crash", quando=.85, foco=(365, 840), forca=.13, sai="dentro",
+    js=lambda d: fos_vida("s0", "alegre", d) + fos_vida("d0", "alegre", d, None, .2) + fos_vida("c0", "neutra", d, None, .1) + osc("#tr0", "y: -7", d, .8)
+    + fos_gesto("c0", "l", 26, 2.62, -34) + fos_tremida("c0-capa", 2.62, 16)))'''),
+    ("o Censor visto do chão, gigante", [CE(1, "vilao")],
+     '''add(1, *fos_cine(1, "vilao", fundo=floor(1190), meio=TORRE("1a", 80, 1188, 1.7) + TORRE("1b", 650, 1188, 1.25), ator=fos_no_plano("contra", (censor52, "vilao"), "c1", 405, 1330, 1.86, forte=.5, arm_l=(150, carimbo52())),
+    frente=PAPEL(1, 190, 1226, 1.0, "???", -5), over=cst("st1", OR("O CENSOR"), 140, 104), plano="contra", camera="empurra", quando=3.5, entra="dentro",
+    js=lambda d: fos_no_plano_vida("contra", "c1", "vilao", 405, 1330, 1.86, d, 0, .5) + slam("#st1", .12, -3, "c1")))'''),
+    ("e foram censurados: o carimbo vem na câmera", [P("censor52", "p2", "vilao", "frente", "ameaça")],
+     '''add(2, *COM52(m_cine(2, "censurados", "pautado", [(censor52, "vilao")], carimbo=OR("CENSURADOS"), quando=4.72, impacto=4.62, plano="forcada", camera="rampa",
+    mao="carimbo", texto_mao="PROIBIDO", menor=.78), PAPEL(2, 596, 1236, .62, "???", 5)))'''),
+    ("uma semana antes: os dias voltam até 4 de setembro", [],
+     '''add(3, *fos_cine(3, "calendario", fundo=floor(1010), meio=calpage("cp3z", 360, 720, 1.85, "SET 2001", "4", 240) + "".join(calpage(f"cp3{n}", 360, 720, 1.85, "SET 2001", str(n), 240) for n in range(5, 12)),
+    frente=PAPEL(3, 330, 1180, .95, "???", 2), over=cst("st3", f'UMA SEMANA {OR("ANTES")}', 176, 92), plano="holandes", camera="varre", quando=6.63, sai="direita",
+    js=lambda d: "".join(fos_voa(f"cp3{n}", round(.08 + .125 * (11 - n), 3), (-420, 380, -120)[n % 3], (520, 460, 700)[n % 3], .4, (-120, 140, 60)[n % 3]) for n in range(5, 12))
+    + osc("#cp3z", "rotation: 1.5", d, .9) + slam("#st3", at(3, 6.17), -2, "c3") + fos_tremida("c3-calendario", 1.05, 10)))'''),
+    ("a banda lança Toxicity: o disco vem para a câmera", [SE(4), DA(4)],
+     '''add(4, *fos_cine(4, "toxicity", fundo=floor(1120), meio=calpage("cl4", 360, 520, .62, "SET", "4") + f'<g opacity=".55">{fos_linhas(360, 860, 420, LARANJA, 30)}</g>',
+    ator=fos_no_plano("contra", (serj52, "alegre"), "s4", 156, 1262, 1.16, arm_r=(-60, None)) + fos_no_plano("contra", (daron52, "alegre"), "d4", 566, 1262, 1.16) + NOME52(178, 1136, "SERJ TANKIAN", 20) + NOME52(545, 1136, "DARON MALAKIAN", 20) + PAPEL(4, 352, 1162, .34, "???", 3),
+    frente=f'<g id="tx4">{disco("ds4", 360, 960, 128, "", "")}{capa_lp("lp4", 360, 960, 1.0, "TOXICITY", "#B5A03A", -5)}</g>',
+    over=cst("st4", OR("TOXICITY"), 160, 132), plano="contra", camera="contra", quando=9.06, entra="direita",
+    js=lambda d: fos_no_plano_vida("contra", "s4", "alegre", 156, 1262, 1.16, d) + fos_no_plano_vida("contra", "d4", "alegre", 566, 1262, 1.16, d, .25)
+    + 'tl.set("#tx4",{scale:.3,svgOrigin:"250 1000"},0);tl.to("#tx4",{scale:.24,duration:.22,ease:"sine.out",svgOrigin:"250 1000"},1.34);tl.to("#tx4",{scale:1.2,duration:.14,ease:"power4.in",svgOrigin:"250 1000"},1.56);tl.to("#tx4",{scale:1.08,duration:.3,ease:"sine.inOut",svgOrigin:"250 1000"},1.7);'
+    + 'tl.to("#ds4",{x:92,duration:.4,ease:"back.out(1.6)"},1.86);' + fos_tremida("c4-toxicity", 1.7, 18) + slam("#st4", at(4, 8.9), -3, "c4") + "".join(f'tl.to("#{p}-head",{{y:{-22 if k % 2 else 16},duration:.09,yoyo:true,repeat:1,ease:"sine.out"}},{t});' for k, (p, t) in enumerate((("s4", .34), ("d4", .52), ("s4", .7), ("d4", .88), ("s4", 1.06), ("d4", 1.24)))) + osc("#d4-ar", "y: 16", 1.5, .18, .3) + jump("s4", .62, 34) + jump("d4", .98, 34) + jump("s4", 1.72, 40) + jump("d4", 1.8, 40)))'''),
     ("220 mil cópias: a pilha cresce", [],
      '''add(5, "c5-pilha", raios("ry5", 360, 700, ("#F2A93B", "#F2C94C")) + CAM(5, floor(1090) + "".join(f'<g id="dk{k}">{ret(220 + (k * 37) % 26 - 13, 1070 - k * 34, 280, 34, ("#C0392B", "#3F7FB0", "#B5A03A", "#3E9B5A")[k % 4], 6, 5)}{ret(238 + (k * 37) % 26 - 13, 1080 - k * 34, 70, 13, CREME, 3, 2)}</g>' for k in range(34)) + PAPEL(5, 360, -98, .72, "???", -2)),
     cst("ct5b", '<span id="ct5" class="sun" style="display:inline-block;min-width:3.1em">220 MIL</span>', 150, 170) + cst("su5", "CÓPIAS EM 1 SEMANA", 338, 66),
@@ -101,8 +106,8 @@ CENAS = [
     cst("st22", f'{OR("COMENTA")} AQUI', 230, 118),
     lambda d: cam_push(22, d, 360, 760, 1.22) + slam("#st22", .02, -2, "c22") + jump("s22", .1, 34) + headbob("s22", d, 10))'''),
     ("loop: volta à capa, com o carimbo quebrado", [SE(23), DA(23), CE(23)],
-     '''add(23, "c23-loop", CAM(23, CAPA(23, True)), TITULO(23) + big("pg23", f'MANDA PRO AMIGO<br>QUE GRITA<br>{OR("WAKE UP!")}', 262, 88, "opacity:0") + cst("sg23", f'SEGUE A {OR("FAIXA OCULTA")}', 150, 60, "opacity:0"),
-    lambda d: cam_recuo(23, d, 540, 800, 1.22, 1.4) + 'tl.fromTo("#n123,#n223,#n323",{opacity:0},{opacity:1,duration:.12},1.3);' + 'tl.set("#ci23",{opacity:0},0);tl.set("#cq23",{opacity:1},0);tl.set("#tt23",{opacity:0},0);tl.set("#pg23",{opacity:1},0);tl.to("#sg23",{opacity:1,duration:.15},.1);' + f'tl.to("#pg23",{{opacity:0,duration:.12}},{d - .72:.2f});tl.to("#sg23",{{opacity:0,duration:.12}},{d - .72:.2f});tl.to("#tt23",{{opacity:1,duration:.12}},{d - .62:.2f});' + headbob("s23", d, 14) + headbob("d23", d, 14) + osc("#tr23", "y: -7", d, .8))'''),
+     '''add(23, "c23-loop", CAM(23, "".join(CAPA(23, True))), TITULO(23) + big("pg23", f'MANDA PRO AMIGO<br>QUE GRITA<br>{OR("WAKE UP!")}', 262, 88, "opacity:0") + cst("sg23", f'SEGUE A {OR("FAIXA OCULTA")}', 150, 60, "opacity:0"),
+    lambda d: cam_recuo(23, d, 540, 800, 1.22, 1.4) + 'tl.set("#ci23",{opacity:0},0);tl.set("#cq23",{opacity:1},0);tl.set("#tt23",{opacity:0},0);tl.set("#pg23",{opacity:1},0);tl.to("#sg23",{opacity:1,duration:.15},.1);' + f'tl.to("#pg23",{{opacity:0,duration:.12}},{d - .72:.2f});tl.to("#sg23",{{opacity:0,duration:.12}},{d - .72:.2f});tl.to("#tt23",{{opacity:1,duration:.12}},{d - .62:.2f});' + headbob("s23", d, 14) + headbob("d23", d, 14) + osc("#tr23", "y: -7", d, .8))'''),
 ]
 
 

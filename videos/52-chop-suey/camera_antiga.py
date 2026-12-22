@@ -1,6 +1,4 @@
-# Câmera padrão do canal: um movimento próprio por cena, escolhido pelo que a cena conta.
-# Uso: add(i, sid, camera(i, arte, fundo=..., frente=...), textos, lambda d: cam_arco(i, d) + ...)
-# Os textos (cst, big, tag) ficam fora da câmera, sempre legíveis. cam_treme soma com qualquer outro movimento.
+# Câmera provisória das cenas do #52 que ainda não foram refeitas na linguagem de cinema (da 5 em diante). Não usar em vídeo novo.
 def camera(i, arte, fundo="", frente=""):
     """Põe o desenho na câmera. fundo e frente andam em velocidades diferentes no arco e na subida (profundidade)."""
     return (f'<filter id="cam{i}b" x="-40%" y="-5%" width="180%" height="110%"><feGaussianBlur id="cam{i}g" stdDeviation="0 0"/></filter>'

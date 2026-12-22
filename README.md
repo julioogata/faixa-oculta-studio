@@ -132,7 +132,7 @@ grava o pedido em `personagens/pedido.md`, e `fos entregar PROJETO personagens r
 A chave nunca passa pelo MCP. Nos dois modos a IA escreve no traço do kit, sem mudar o kit:
 
 ```
-fos personagens 2026-12-18-belchior   # personagens/personagensNN.py + ficha.png (4 expressões, 3 poses)
+fos personagens 2026-12-18-belchior   # personagens/personagensNN.py + ficha.png (8 expressões, 3 poses)
 fos aprovar 2026-12-18-belchior personagens
 fos cenas 2026-12-18-belchior         # cenas/build.py + folha.png (uma miniatura por corte)
 ```
@@ -173,12 +173,25 @@ do Studio, ponha `kit = "studio"` em `[pastas]` no config.toml. O `CATALOGO.md` 
 
 O vídeo do Belchior em `exemplos/belchior/` (cenas e trilha original geradas por código) foi feito inteiro com ele.
 
-## Câmera padrão
+## Linguagem de cinema
 
-Cada cena de narração tem um movimento próprio, tirado do que ela conta: crash zoom, chicote (whip pan), subida, triunfo, arco,
-avanço, recuo, travelling, impacto com tremor, câmera parada e zoom lento (no máximo 2 por vídeo). As peças ficam em
-`desenho/pecas/personagens996.py` e valem para qualquer kit. O Studio devolve a cena que vier sem câmera, que repetir a da
-anterior ou que abusar do zoom lento. O #52 (`videos/52-chop-suey`) é o exemplo.
+O padrão que o Julio aprovou em 20 e 21/12/2026, trazido do Studio do Mac para cá. O visual do canal não muda; muda onde a câmera
+está e como ela anda.
+
+- **Enquadramentos**: contra-plongée, plongée, close, plano holandês, sobre o ombro, plano aberto e mão gigante vindo na câmera. Pelo
+  menos 4 por vídeo e nunca o mesmo em cortes seguidos.
+- **Câmeras** em 4 camadas (fundo, meio, personagem, frente): crash zoom, contra, whip, dolly zoom, órbita e rampa, no máximo 8 por
+  vídeo e nunca em cortes seguidos; entre elas, empurra, recua e varre, que chegam na palavra, passam um pouco e assentam.
+- **Personagens**: 8 expressões, reação do rosto antes da palavra, cabelo com atraso, respiração e 8 ações (carimbar, bater a porta,
+  rasgar, expulsar, amassar, virar as costas, cantar, comemorar).
+- **Emendas** (novo): `sai="esquerda"` numa cena e `entra="esquerda"` na seguinte. O corte cai no meio do movimento.
+
+Peças em `desenho/pecas/`: 993 (ponte com o kit), 995 (enquadramentos, câmeras, ações), 999 (rostos), 9990 (easing) e 9991 (emendas
+e cena livre `fos_cine`). As regras que o Studio cobra estão em `desenho/cinema.py`; a cena que foge volta para corrigir. Nos outros
+formatos (16:9, 1:1, 4:5) valem os moldes simples. Exemplo: a abertura do #52 (`videos/52-chop-suey`, cenas 0 a 4); as cenas 5 em
+diante ainda usam a câmera provisória e serão recusadas pela conferência até serem refeitas.
+
+De onde veio cada ideia das habilidades do GitHub: `CREDITOS.md`.
 
 ## Testes
 
